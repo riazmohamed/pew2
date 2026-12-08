@@ -291,7 +291,10 @@ export class Daemon extends DaemonConnectSession {
     // does not leave a timer running. `unref` for the same reason: this must
     // never be the thing keeping the process alive.
     if (!this.reaper) {
-      this.reaper = setInterval(() => this.reapIdleSessions(), Daemon.REAP_INTERVAL_MS);
+      this.reaper = setInterval(() => {
+        this.reapIdleSessions();
+        void this.dropMovedSessions();
+      }, Daemon.REAP_INTERVAL_MS);
       this.reaper.unref?.();
     }
   }
@@ -587,6 +590,27 @@ export class Daemon extends DaemonConnectSession {
    * @param now Injectable for tests; the reaper is on an hour-long clock.
    * @returns The session ids closed.
    */
+  /**
+   * Close every idle session whose conversation went on in the terminal or the
+   * GG Coder app since its agent last wrote it. The phone reopens the one on
+   * its screen from the agent's own copy when it hears the session went (see
+   * `activeSessions` in the app's `daemonFrame.ts`), so this is how desk work
+   * reaches a conversation left open on the phone.
+   *
+   * @returns The session ids closed.
+   */
+  async dropMovedSessions(): Promise<string[]> {
+    const dropped: string[] = [];
+    for (const sessionId of [...this.sessions.keys()]) {
+      if (!(await this.movedOnDisk(sessionId))) continue;
+      // A turn may have begun while the file was read: never cancel one.
+      if (this.sessions.get(sessionId)?.working) continue;
+      console.log(`[desk] ${sessionId} went on outside pew2: reloading it`);
+      if (await this.close(sessionId)) dropped.push(sessionId);
+    }
+    return dropped;
+  }
+
   reapIdleSessions(now: number = Date.now()): string[] {
     const reaped: string[] = [];
     for (const [sessionId, session] of this.sessions) {
@@ -932,6 +956,8 @@ export class Daemon extends DaemonConnectSession {
     // would otherwise hold all of them until the next pass.
     this.enforceSessionCap(log.sessionId);
     session.ready = this.connectSession(session, provider, cwd, agentSessionId);
+    // The file as the freshly loaded agent found it.
+    session.ready.then(() => this.noteDiskStateSoon(session)).catch(() => {});
     return { sessionId: log.sessionId, ready: session.ready };
   }
 

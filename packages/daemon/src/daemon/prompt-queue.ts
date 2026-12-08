@@ -121,6 +121,8 @@ export abstract class DaemonPromptQueue extends DaemonGg {
       session.working = false;
       session.cancelling = false;
       this.touchBoard();
+      // What its own agent left on disk, once the turn's last writes land.
+      this.noteDiskStateSoon(session);
       // A turn cannot end while the agent is still waiting to be let past a
       // tool: it is blocked on that answer. So anything left here was killed
       // with the turn — cancelled, or the agent errored out — and offering it

@@ -11,6 +11,8 @@ import { PushRegistry, pushFinishedTurn } from "../push.js";
 import type { NoticeKind, wire } from "@pew2/protocol";
 import type { ActiveSession, ProviderCapabilities } from "./types.js";
 import type { VoiceController } from "../voice/controller.js";
+import { ggCoderConversationMoved, stampGgCoderConversation } from "../acp/ggcoder-stamp.js";
+import { GG_CODER_ID } from "../providers/catalog.js";
 
 export abstract class DaemonState {
   protected providers: LoadedProvider[] = [];
@@ -355,4 +357,40 @@ export abstract class DaemonState {
     text: string,
     attachments: wire.PromptAttachment[],
   ): Promise<void>;
+
+  /**
+   * Note the conversation's file as this session's own agent leaves it, so a
+   * later write from the terminal or the GG Coder app can be told apart from
+   * its own. OG Coder only: other agents' files are not read here.
+   */
+  /** How long a turn's trailing writes (markers, compaction) get to land. */
+  protected static readonly DISK_SETTLE_MS = 2000;
+
+  /** `noteDiskState` once the turn's trailing writes have landed, unless another turn began. */
+  protected noteDiskStateSoon(session: ActiveSession) {
+    const timer = setTimeout(() => {
+      if (!session.working) void this.noteDiskState(session);
+    }, DaemonState.DISK_SETTLE_MS);
+    timer.unref?.();
+  }
+
+  protected async noteDiskState(session: ActiveSession, sessionsRoot?: string): Promise<void> {
+    if (session.providerId !== GG_CODER_ID || session.native || !session.agentSessionId) return;
+    session.diskStamp = await stampGgCoderConversation(
+      session.agentSessionId,
+      session.cwd,
+      sessionsRoot,
+    ).catch(() => undefined);
+  }
+
+  /**
+   * Whether an idle session's conversation went on somewhere else since its
+   * agent last wrote it. Never true mid-turn (its own agent is writing), and
+   * false whenever there is nothing to compare, which keeps the old reuse.
+   */
+  async movedOnDisk(sessionId: string): Promise<boolean> {
+    const session = this.sessions.get(sessionId);
+    if (!session?.diskStamp || session.working || session.native) return false;
+    return ggCoderConversationMoved(session.diskStamp).catch(() => false);
+  }
 }

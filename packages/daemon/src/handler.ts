@@ -251,8 +251,15 @@ export async function handleMessage(raw: string, ctx: HandlerContext): Promise<v
         const mirrorId = daemon.nativeSessionFor(message.providerId, message.agentSessionId);
         // Re-keyed and replayed whole, announced to every client like a resume.
         if (mirrorId && daemon.reopenNative(mirrorId)) break;
-        // Already running here: the same session again, not a second agent.
-        const runningId = daemon.liveSessionFor(message.providerId, message.agentSessionId);
+        // Already running here: the same session again, not a second agent —
+        // unless the conversation went on in the terminal or the GG Coder app
+        // since, when that agent is out of date and is let go for a fresh load.
+        let runningId = daemon.liveSessionFor(message.providerId, message.agentSessionId);
+        if (runningId && (await daemon.movedOnDisk(runningId))) {
+          console.log(`[resume] ${message.agentSessionId} went on outside pew2: loading it fresh`);
+          await daemon.close(runningId);
+          runningId = undefined;
+        }
         if (runningId && daemon.reannounce(runningId)) {
           console.log(
             `[resume] ${message.agentSessionId} is already running as ${runningId}: reusing it`,
@@ -305,6 +312,22 @@ export async function handleMessage(raw: string, ctx: HandlerContext): Promise<v
         // Deliberately not awaited: a turn can run for minutes, and the client
         // is driven by streamed events rather than this reply.
         const sessionId = message.sessionId;
+        // The conversation went on in the terminal or the GG Coder app since
+        // this agent last wrote it: running the prompt here would answer from
+        // the old history and branch away from that work. Let the agent go; the
+        // phone reopens the conversation fresh on hearing it went, and the
+        // error asks for the message again once it has.
+        if (await daemon.movedOnDisk(sessionId)) {
+          console.log(`[prompt] ${sessionId} went on outside pew2: reloading before it runs`);
+          await daemon.close(sessionId);
+          reply(
+            errorMessage(
+              "prompt_failed",
+              "This conversation went on at the computer. Loading the latest now; send it again once it opens.",
+            ),
+          );
+          break;
+        }
         // What was typed has gone out, so every mirror of it clears — sent
         // before the prompt's own echo can reach anyone.
         broadcast(daemon.setDraft(sessionId, "", ctx.deviceId));

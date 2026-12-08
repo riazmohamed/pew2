@@ -23,6 +23,7 @@ import type { AgentProject } from "../projects.js";
 import { SESSION_HISTORY_LIMIT } from "../session-history.js";
 import type { wire } from "@pew2/protocol";
 import type { ApprovedPlan } from "../app-plan.js";
+import type { ConversationStamp } from "../acp/ggcoder-stamp.js";
 
 export interface ActiveSession {
   handle?: AcpSessionHandle;
@@ -71,6 +72,12 @@ export interface ActiveSession {
    * the flag that keeps the reaper off a running turn.
    */
   working?: boolean;
+  /**
+   * The conversation's OG Coder file as this session's own agent last left it
+   * (`acp/ggcoder-stamp.ts`). A change since means the conversation went on in
+   * the terminal or the GG Coder app, and this loaded agent is out of date.
+   */
+  diskStamp?: ConversationStamp;
   /** When the current turn of a native mirror began (the screen check waits this out). */
   turnStartedAt?: number;
   /**

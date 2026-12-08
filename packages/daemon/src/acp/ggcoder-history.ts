@@ -38,6 +38,43 @@ function hasVisibleText(content: unknown): boolean {
   );
 }
 
+/**
+ * The conversation's messages, root first, as ids. GG Coder writes one
+ * conversation two ways: its terminal appends messages with no `parentId` and
+ * never moves the header's `leafId`, while `AgentSession` (the desktop app, and
+ * `ogcoder acp`, which pew2 runs) links each one and moves the leaf. A chat that
+ * went terminal → phone → terminal had a leaf in the middle, a chain starting
+ * at the phone's first message and the terminal's later work linked to
+ * nothing, so the phone showed only the middle (8 Dec). Same two rules as
+ * OG Coder's own `SessionManager.getBranch`:
+ * - a leaf followed only by unlinked messages is stale: start at the last;
+ * - an unlinked message continues to the message before it in the file.
+ * A file only `AgentSession` wrote walks exactly as before.
+ */
+export function messageLineage(
+  order: readonly string[],
+  parentOf: (id: string) => string | null | undefined,
+  leafId: string | undefined,
+): string[] {
+  const at = new Map(order.map((id, i) => [id, i]));
+  let cursor: string | undefined = leafId ?? order.at(-1);
+  const leafAt = leafId === undefined ? undefined : at.get(leafId);
+  if (leafAt !== undefined) {
+    const after = order.slice(leafAt + 1);
+    if (after.length > 0 && after.every((id) => parentOf(id) === null)) cursor = after.at(-1);
+  }
+  const lineage: string[] = [];
+  const visited = new Set<string>();
+  while (cursor && !visited.has(cursor) && at.has(cursor)) {
+    visited.add(cursor);
+    lineage.push(cursor);
+    const parent = parentOf(cursor);
+    const index = at.get(cursor)!;
+    cursor = parent ?? (index > 0 ? order[index - 1] : undefined);
+  }
+  return lineage.reverse();
+}
+
 async function countFile(filePath: string, expectedSessionId: string): Promise<number | undefined> {
   const source = createReadStream(filePath);
   const input = filePath.endsWith(".gz") ? source.pipe(createGunzip()) : source;
@@ -45,7 +82,6 @@ async function countFile(filePath: string, expectedSessionId: string): Promise<n
   const messages = new Map<string, StoredMessage>();
   let sessionId: string | undefined;
   let leafId: string | undefined;
-  let lastMessageId: string | undefined;
 
   try {
     for await (const line of lines) {
@@ -61,7 +97,6 @@ async function countFile(filePath: string, expectedSessionId: string): Promise<n
         leafId = asString(entry.leafId);
       } else if (entry?.type === "message" && typeof entry.id === "string") {
         const message = asRecord(entry.message);
-        lastMessageId = entry.id;
         messages.set(entry.id, {
           parentId: typeof entry.parentId === "string" ? entry.parentId : null,
           role:
@@ -75,20 +110,15 @@ async function countFile(filePath: string, expectedSessionId: string): Promise<n
   }
 
   if (sessionId !== expectedSessionId) return undefined;
-  const lineage: StoredMessage[] = [];
-  const visited = new Set<string>();
-  let cursor: string | undefined = leafId ?? lastMessageId;
-  while (cursor && !visited.has(cursor)) {
-    visited.add(cursor);
-    const message = messages.get(cursor);
-    if (!message) break;
-    lineage.push(message);
-    cursor = message.parentId ?? undefined;
-  }
+  const lineage = messageLineage(
+    [...messages.keys()],
+    (id) => messages.get(id)?.parentId,
+    leafId,
+  ).map((id) => messages.get(id)!);
 
   let count = 0;
   let previousRole: StoredMessage["role"];
-  for (const message of lineage.reverse()) {
+  for (const message of lineage) {
     if (!message.role || !message.hasText) continue;
     if (message.role !== previousRole) count += 1;
     previousRole = message.role;
@@ -223,7 +253,6 @@ async function readCheckpoint(filePath: string): Promise<DisplayCheckpoint | und
     : bytes.toString("utf8");
   let header: DisplayCheckpoint["header"] | undefined;
   const messages = new Map<string, DisplayStoredMessage>();
-  let lastMessageId: string | undefined;
   // File order of messages and Ken markers: a marker's anchor can only be
   // trusted up to where it was actually written (GG Coder's resolveAnchor).
   const order: (
@@ -249,7 +278,6 @@ async function readCheckpoint(filePath: string): Promise<DisplayCheckpoint | und
       };
     } else if (entry?.type === "message" && typeof entry.id === "string") {
       const message = asRecord(entry.message);
-      lastMessageId = entry.id;
       order.push({ message: entry.id, system: message?.role === "system" });
       messages.set(entry.id, {
         parentId: typeof entry.parentId === "string" ? entry.parentId : null,
@@ -266,17 +294,13 @@ async function readCheckpoint(filePath: string): Promise<DisplayCheckpoint | und
   }
   if (!header) return undefined;
 
-  const lineage: DisplayStoredMessage[] = [];
-  const visited = new Set<string>();
-  let cursor = header.leafId ?? lastMessageId;
-  while (cursor && !visited.has(cursor)) {
-    visited.add(cursor);
-    const message = messages.get(cursor);
-    if (!message) break;
-    lineage.push(message);
-    cursor = message.parentId ?? undefined;
-  }
-  lineage.reverse();
+  const lineageIds = messageLineage(
+    order.flatMap((item) => ("message" in item ? [item.message] : [])),
+    (id) => messages.get(id)?.parentId,
+    header.leafId,
+  );
+  const visited = new Set(lineageIds);
+  const lineage = lineageIds.map((id) => messages.get(id)!);
 
   // Place each marker before the message that follows its anchor. Anchors
   // count on-branch, non-system messages; a stale anchor (above where the

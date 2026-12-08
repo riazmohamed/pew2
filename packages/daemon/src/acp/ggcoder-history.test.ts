@@ -8,6 +8,7 @@ import {
   hydrateGgCoderMessageCounts,
   loadGgCoderDisplayHistory,
   messageDisplayUpdates,
+  messageLineage,
 } from "./ggcoder-history";
 
 const roots: string[] = [];
@@ -291,4 +292,64 @@ test("history hides GG Coder's [DONE:n] markers; the live mirror keeps them for 
     content: { text: string };
   };
   expect(live.content.text).toContain("[DONE:5]");
+});
+
+test("a chat written by the terminal, then the phone, then the terminal reads whole", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "pew2-gg-mixed-"));
+  roots.push(root);
+  const cwd = "/work/mixed";
+  const directory = path.join(root, cwd.replace(/[\\/]/g, "_").replace(/^_/, ""));
+  await mkdir(directory, { recursive: true });
+  const id = "e468e6b9-7a28-4c76-9089-1b2482e616fb";
+  const message = (mid: string, parentId: string | null, role: string, text: string) =>
+    JSON.stringify({
+      type: "message",
+      id: mid,
+      parentId,
+      timestamp: "2026-12-08T06:00:00.000Z",
+      message: { role, content: [{ type: "text", text }] },
+    });
+  const lines = [
+    // The phone (AgentSession) set the leaf to its own last message…
+    JSON.stringify({ type: "session", id, conversationId: id, cwd, leafId: "p2" }),
+    message("t1", null, "user", "terminal question"),
+    message("t2", null, "assistant", "terminal answer"),
+    message("p1", null, "user", "phone question"),
+    message("p2", "p1", "assistant", "phone answer"),
+    // …and the terminal carried on without linking or moving it.
+    message("t3", null, "user", "later terminal question"),
+    message("t4", null, "assistant", "later terminal answer"),
+  ];
+  await writeFile(
+    path.join(directory, `2026-12-07T23-25-13-701Z_${id.slice(0, 8)}.jsonl`),
+    lines.join("\n"),
+  );
+  const updates = (await loadGgCoderDisplayHistory(id, cwd, root)) ?? [];
+  const said = JSON.stringify(updates);
+  for (const text of [
+    "terminal question",
+    "terminal answer",
+    "phone question",
+    "phone answer",
+    "later terminal question",
+    "later terminal answer",
+  ])
+    expect(said).toContain(text);
+  expect(said.indexOf("terminal answer")).toBeLessThan(said.indexOf("phone question"));
+  expect(said.indexOf("phone answer")).toBeLessThan(said.indexOf("later terminal question"));
+});
+
+test("messageLineage leaves a file only AgentSession wrote as it was", () => {
+  const parents: Record<string, string | null> = {
+    r: null,
+    x1: "r",
+    x2: "x1",
+    y1: "r",
+    y2: "y1",
+  };
+  const order = ["r", "x1", "x2", "y1", "y2"];
+  expect(messageLineage(order, (id) => parents[id], "y2")).toEqual(["r", "y1", "y2"]);
+  expect(messageLineage(order, (id) => parents[id], "x2")).toEqual(["r", "x1", "x2"]);
+  // No leaf and nothing linked (the terminal alone): the whole file.
+  expect(messageLineage(["a", "b", "c"], () => null, undefined)).toEqual(["a", "b", "c"]);
 });

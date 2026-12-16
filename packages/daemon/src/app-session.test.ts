@@ -761,3 +761,60 @@ test("an app that never switches its phone control on: the phone is told, the ch
   expect((daemon as any).sessions.has("ggcoder-old")).toBe(true);
   rig.done();
 });
+
+test("reopening a conversation open in an app window links that window, not a second agent (17 Dec)", async () => {
+  // The daemon restarted: the window is there, but nothing here mirrors it, and
+  // pew2's own agent holds a stale copy of the same conversation.
+  const rig = await appRig();
+  const { app, daemon, sent, send } = rig;
+  app.windows = [{ ...restoredWindow("win-1"), busy: true }];
+  await send({ t: "session.resume", providerId: "ggcoder", agentSessionId: AGENT_ID, cwd: CWD });
+  const linked = await until(
+    () => sent.findLast((m) => m.t === "session.started" && m.agentSessionId === AGENT_ID),
+    "linked to the window",
+  );
+  expect(linked).toMatchObject({ resumed: true, cwd: CWD });
+  expect(daemon.isAppWindow(linked.sessionId)).toBe(true);
+  // The stale copy is let go: the window is the one writer.
+  expect(rig.closedCount()).toBe(1);
+  expect((daemon as any).sessions.has("ggcoder-old")).toBe(false);
+  // The window's own busy reaches the phone as working.
+  // ...and is told to the phone, which otherwise said "Ready" while the window worked.
+  await until(
+    () =>
+      sent.find(
+        (m) =>
+          m.t === "session.replay" &&
+          m.sessionId === linked.sessionId &&
+          m.catchUp === true &&
+          m.working === true,
+      ),
+    "working sent to the phone",
+  );
+  rig.done();
+});
+
+test("a reopen with no app window on it loads as before", async () => {
+  const rig = await appRig();
+  expect(await rig.daemon.linkAppWindowFor("ggcoder", AGENT_ID)).toBeUndefined();
+  rig.app.windows = [restoredWindow("win-1", "someone-else")];
+  expect(await rig.daemon.linkAppWindowFor("ggcoder", AGENT_ID)).toBeUndefined();
+  expect(rig.closedCount()).toBe(0);
+  rig.done();
+});
+
+test("two reopens at once make one link (17 Dec)", async () => {
+  const rig = await appRig();
+  rig.app.windows = [restoredWindow("win-1")];
+  const [a, b] = await Promise.all([
+    rig.daemon.linkAppWindowFor("ggcoder", AGENT_ID),
+    rig.daemon.linkAppWindowFor("ggcoder", AGENT_ID),
+  ]);
+  expect(a).toBeDefined();
+  expect(b).toBe(a);
+  const mirrors = [...((rig.daemon as any).sessions as Map<string, any>).values()].filter(
+    (s) => s.native?.kind === "app",
+  );
+  expect(mirrors).toHaveLength(1);
+  rig.done();
+});

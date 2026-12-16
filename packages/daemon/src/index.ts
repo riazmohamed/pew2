@@ -2108,7 +2108,10 @@ export class Daemon extends DaemonConnectSession {
         if (!window) return this.endNativeWindow(native);
         const sessionId = this.nativeSessionId(native);
         const session = sessionId ? this.sessions.get(sessionId) : undefined;
-        if (session)
+        // The app's own flag, not a screen read: one reading starts the
+        // turn. Ending still waits for two, and the turn grace.
+        if (session && window.busy && !session.working) this.nativeTurnStart(session);
+        else if (session)
           this.applyNativeStatus(session, native, {
             status: window.busy ? "busy" : "idle",
             input: native.deskInput ?? "",
@@ -2216,6 +2219,71 @@ export class Daemon extends DaemonConnectSession {
         `[desk] app window linked again ${link.sessionId}: ${result.ok && linked ? `ok (${linked})` : (result.message ?? "failed")}`,
       );
     }
+  }
+
+  /**
+   * A conversation a client reopens that is open in a GG Coder app window
+   * pew2 is not mirroring: the window is linked, as "Open in GG Coder app"
+   * would, and its mirror is the answer. Links live in memory, so after a
+   * daemon restart a reopen used to start pew2's own agent on the same
+   * conversation instead: a second writer, idle on the phone ("Ready") while
+   * the window worked, its thoughts and steps never shown (17 Dec). A copy
+   * already running here is let go first: the window is the one writer.
+   */
+  async linkAppWindowFor(providerId: string, agentSessionId: string): Promise<string | undefined> {
+    // The phone may ask twice at once (the announce and its own reopen):
+    // one link, which both are answered with.
+    const pending = this.linkingApp.get(agentSessionId);
+    if (pending) return pending;
+    const linking = this.linkAppWindowOnce(providerId, agentSessionId).finally(() =>
+      this.linkingApp.delete(agentSessionId),
+    );
+    this.linkingApp.set(agentSessionId, linking);
+    return linking;
+  }
+
+  private readonly linkingApp = new Map<string, Promise<string | undefined>>();
+
+  private async linkAppWindowOnce(
+    providerId: string,
+    agentSessionId: string,
+  ): Promise<string | undefined> {
+    if (!this.appProviders().includes(providerId) || !this.appDesk.available) return undefined;
+    const windows = await this.appDesk.client?.windows().catch(() => undefined);
+    const window = windows?.find((w) => w.agentSessionId === agentSessionId);
+    if (!window || this.appNative(window.sessionId)) return undefined;
+    if ((window.mode === "goal") !== (providerId === GG_GOALS_ID)) return undefined;
+    const provider = this.providers.find((p) => p.manifest.id === providerId);
+    if (!provider) return undefined;
+    const running = this.liveSessionFor(providerId, agentSessionId);
+    if (running) await this.close(running);
+    const configOptions = withStoredPrefs(
+      (await this.probes.get(providerId)?.catch(() => undefined))?.configOptions ??
+        (await readProbeCache(providerId, this.env))?.configOptions ??
+        [],
+      await readConfigPrefs(providerId),
+    );
+    const history = await loadGgCoderDisplayHistory(
+      agentSessionId,
+      window.cwd,
+      this.nativeOptions.sessionsRoot,
+    ).catch(() => undefined);
+    const result = await this.attachNative({
+      kind: "app",
+      provider,
+      providerId,
+      cwd: window.cwd,
+      configOptions,
+      agentSessionId,
+      history,
+      resumed: true,
+      appWindow: { sessionId: window.sessionId },
+    });
+    const linked = result.ok ? this.nativeSessionFor(providerId, agentSessionId) : undefined;
+    console.log(
+      `[desk] ${agentSessionId} is open in the GG Coder app: ${linked ? `linked as ${linked}` : (result.message ?? "not linked")}`,
+    );
+    return linked;
   }
 
   /** The app came back: its windows reopen over a few seconds, so look a few times. */
@@ -2482,6 +2550,19 @@ export class Daemon extends DaemonConnectSession {
     session.turnText = undefined;
     this.awake.evaluate();
     this.touchBoard();
+    // Tell the phones. A turn started at the desk sends no prompt through
+    // pew2 and, until its first step is written, no event either, so the
+    // phone said "Ready" while the window worked (17 Dec). This is the
+    // reconnect catch-up's running flag, which every app already reads;
+    // the absent `permissions`/`queued`/`asks` leave those as they are.
+    this.send({
+      t: "session.replay",
+      sessionId: session.log.sessionId,
+      events: [],
+      complete: true,
+      catchUp: true,
+      working: true,
+    });
   }
 
   private nativeTurnEnd(session: ActiveSession) {

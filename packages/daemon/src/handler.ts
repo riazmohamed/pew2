@@ -251,6 +251,10 @@ export async function handleMessage(raw: string, ctx: HandlerContext): Promise<v
         const mirrorId = daemon.nativeSessionFor(message.providerId, message.agentSessionId);
         // Re-keyed and replayed whole, announced to every client like a resume.
         if (mirrorId && daemon.reopenNative(mirrorId)) break;
+        // Open in a GG Coder app window this daemon is not mirroring (it
+        // restarted since): linked to that window, which is announced like a
+        // resume, rather than a second agent started on the same file.
+        if (await daemon.linkAppWindowFor(message.providerId, message.agentSessionId)) break;
         // Already running here: the same session again, not a second agent —
         // unless the conversation went on in the terminal or the GG Coder app
         // since, when that agent is out of date and is let go for a fresh load.

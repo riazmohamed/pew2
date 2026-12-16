@@ -4,7 +4,7 @@
  * Runs inside `setState`, so it stays pure: React may invoke it twice.
  */
 import type { RefObject } from "react";
-import { mergeAgentSessions, replaceAgentSessionStub } from "./agentHistory";
+import { mergeAgentSessions, pruneGoneProjects, replaceAgentSessionStub } from "./agentHistory";
 import { pruneGoneJobs } from "./backgroundChats";
 import { recordReceipt } from "./turnReceipts";
 import { adoptPendingSession } from "./pendingSession";
@@ -66,7 +66,7 @@ export function reduceMessage(prev: State, message: any, scope: MessageScope): S
       );
       // A daemon that sends `background` has listed every job it still
       // holds; job rows it left out have no chat behind them any more.
-      const sessions =
+      const withoutJobs =
         message.providerId && Array.isArray(message.background)
           ? pruneGoneJobs(
               merged,
@@ -79,6 +79,17 @@ export function reduceMessage(prev: State, message: any, scope: MessageScope): S
               prev.sessionId,
             )
           : merged;
+      // A project gone from the agent's whole history takes its listed rows
+      // with it (see `pruneGoneProjects`).
+      const sessions =
+        message.providerId && Array.isArray(message.projects)
+          ? pruneGoneProjects(
+              withoutJobs,
+              message.providerId,
+              message.projects.map((p: { path: string }) => p.path),
+              prev.sessionId,
+            )
+          : withoutJobs;
       // Always publish the provider's completion. Even an empty response
       // must clear its own skeleton while unrelated probes continue.
       return {

@@ -10,6 +10,7 @@
  */
 import { AUTOPILOT_TEMPLATE_PREFIX } from "@pew2/protocol";
 import type { Session } from "./useDaemon";
+import { isBackgroundChat } from "./backgroundChats";
 
 /** A session entry as the daemon reports it, straight from ACP `session/list`. */
 export interface WireAgentSession {
@@ -153,4 +154,41 @@ function parseUpdatedAt(value: string | undefined): number | undefined {
   if (!value) return undefined;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+/**
+ * Drops history rows whose whole project has gone from the agent's disk.
+ *
+ * The app keeps every row it merged, and nothing else ever removes one, so a
+ * conversation deleted at the desk stayed listed and answered "Couldn't
+ * reopen it". The drawer guarantees each project one row, so a project's last
+ * conversation never even aged out. `projects` is folded from the agent's
+ * whole history, so a project missing from it holds no conversations at all.
+ *
+ * Not background work, whose folders `projects` leaves out by design.
+ * Only rows that came from the agent's list (`agent:` ids, never opened
+ * here): a conversation started on this phone may be newer than the probe
+ * that produced `projects`. Never the row on screen, never without a list
+ * (empty means "still probing"). Same array when nothing goes.
+ */
+export function pruneGoneProjects(
+  sessions: Session[],
+  providerId: string,
+  projectPaths: readonly string[],
+  activeId?: string,
+): Session[] {
+  if (projectPaths.length === 0) return sessions;
+  const known = new Set(projectPaths);
+  const kept = sessions.filter(
+    (row) =>
+      row.providerId !== providerId ||
+      row.id === activeId ||
+      !isAgentSessionStub(row.id) ||
+      // Background work's folders are left out of `projects` on purpose
+      // (Autopilot worktrees, temp dirs); `pruneGoneJobs` handles jobs.
+      isBackgroundChat(row) ||
+      !row.cwd ||
+      known.has(row.cwd),
+  );
+  return kept.length === sessions.length ? sessions : kept;
 }

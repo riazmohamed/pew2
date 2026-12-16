@@ -10,6 +10,7 @@ import {
   isAgentSessionStub,
   needsResume,
   replaceAgentSessionStub,
+  pruneGoneProjects,
 } from "./agentHistory";
 import type { Session } from "./useDaemon";
 
@@ -260,4 +261,42 @@ test("a row saved under Autopilot's template title takes the task title, and onl
     NOW,
   );
   expect(same).toBe(saved);
+});
+
+test("a listed row whose project has gone from the agent's disk is dropped, nothing else", () => {
+  const stub = (id: string, cwd: string): Session => ({
+    ...local,
+    id: agentSessionKey("ggcoder", id),
+    providerId: "ggcoder",
+    agentSessionId: id,
+    cwd,
+    turns: [],
+  });
+  const rows: Session[] = [
+    stub("gone", "/Users/me/Desktop"),
+    stub("kept", "/Users/me/pew2"),
+    stub("open", "/Users/me/old"),
+    { ...local, id: "ggcoder-live", providerId: "ggcoder", cwd: "/Users/me/brand-new" },
+    {
+      ...stub("other", "/Users/me/Desktop"),
+      providerId: "claude-code",
+      id: "agent:claude-code:other",
+    },
+    { ...stub("task", "/Users/me/fms/.worktrees/20261216-1"), title: "Autopilot: Xerox set-up" },
+  ];
+  const pruned = pruneGoneProjects(
+    rows,
+    "ggcoder",
+    ["/Users/me/pew2"],
+    agentSessionKey("ggcoder", "open"),
+  );
+  expect(pruned.map((r) => r.id)).toEqual([
+    agentSessionKey("ggcoder", "kept"),
+    agentSessionKey("ggcoder", "open"),
+    "ggcoder-live",
+    "agent:claude-code:other",
+    agentSessionKey("ggcoder", "task"),
+  ]);
+  // No list yet ("still probing") removes nothing.
+  expect(pruneGoneProjects(rows, "ggcoder", [])).toBe(rows);
 });

@@ -32,6 +32,12 @@ import { HistorySkeleton } from "./Skeleton";
 import { orderProvidersByRecency } from "../providerRecency";
 import type { DrawerRow } from "../historyMetadata";
 import { recentSessionsForProvider } from "../sessionHistory";
+import {
+  CHAT_GROUPS,
+  foregroundChats,
+  groupedChatsForProvider,
+  type ChatGroup,
+} from "../backgroundChats";
 import { useAppActive } from "./useAppActive";
 import { useDrawerWidth } from "./useDrawerWidth";
 import { sessionsInProject, type Project } from "../projects";
@@ -625,10 +631,39 @@ function SidebarView({
   );
   // Narrowed before the recent-work cap, or a project's older conversations
   // would be cut away by a window they were never in.
+  //
+  // Background jobs' conversations (temp folders) are left out here and listed
+  // under their own heading below, so they never crowd out real work.
   const visible = useMemo(
-    () => recentSessionsForProvider(sessionsInProject(sessions, selectedProject), activeProviderId),
+    () =>
+      recentSessionsForProvider(
+        sessionsInProject(foregroundChats(sessions), selectedProject),
+        activeProviderId,
+      ),
     [sessions, selectedProject, activeProviderId],
   );
+  // Only under "All projects": they belong to no project the menu offers.
+  const groups = useMemo(
+    () =>
+      selectedProject
+        ? []
+        : CHAT_GROUPS.map((group) => ({
+            ...group,
+            rows: groupedChatsForProvider(sessions, group.id, activeProviderId),
+          })).filter((group) => group.rows.length > 0),
+    [sessions, selectedProject, activeProviderId],
+  );
+  // Closed by default: the point of a heading is to keep its rows out of the way.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<ChatGroup>>(() => new Set());
+  const toggleGroup = useCallback((id: ChatGroup) => {
+    haptics.tap();
+    setOpenGroups((open) => {
+      const next = new Set(open);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   // A Set because every visible row asks. The array is at most four ids.
   const live = useMemo(() => new Set(liveSessionIds ?? []), [liveSessionIds]);
@@ -815,6 +850,50 @@ function SidebarView({
                     onClose={closeRow}
                   />
                 )}
+                ListFooterComponent={
+                  groups.length > 0 ? (
+                    <View style={styles.groupBlock}>
+                      {groups.map((group) => {
+                        const open = openGroups.has(group.id);
+                        return (
+                          <View key={group.id}>
+                            <DashedRule />
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`${group.label}, ${group.rows.length}`}
+                              accessibilityState={{ expanded: open }}
+                              hitSlop={touchSlop(theme.space(1))}
+                              onPress={() => toggleGroup(group.id)}
+                              style={({ pressed }) => [styles.groupHead, pressed && styles.pressed]}
+                            >
+                              <Led tone="dim">{`${group.label} · ${group.rows.length}`}</Led>
+                              <Ionicons
+                                name={open ? "chevron-up" : "chevron-down"}
+                                size={16}
+                                color={theme.color.textDim}
+                              />
+                            </Pressable>
+                            {open &&
+                              group.rows.map((session, index) => (
+                                <SessionRow
+                                  key={session.id}
+                                  session={session}
+                                  index={index}
+                                  active={session.id === activeSessionId}
+                                  reduceMotion
+                                  paused={rowsStill}
+                                  cascadeAt={0}
+                                  onOpen={openRow}
+                                  live={live.has(session.id)}
+                                  onClose={closeRow}
+                                />
+                              ))}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : null
+                }
               />
             </>
           )}
@@ -919,6 +998,14 @@ const styles = StyleSheet.create({
   ledAction: { minHeight: theme.size.touch, justifyContent: "center" },
 
   list: { flex: 1 },
+  // "Autopilot tasks" / "WhatsApp jobs": below the history, apart from it.
+  groupBlock: { marginTop: theme.space(4), paddingBottom: theme.space(4) },
+  groupHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: theme.size.touch,
+  },
   listContent: { paddingHorizontal: COLUMN_PAD },
   // The selected row's fill reaches a little past the rail on both sides
   // (negative margin, matching padding), so the text itself stays on it.

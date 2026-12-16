@@ -18,3 +18,8 @@ export {
 // Both sides parse payloads from agents they do not control.
 export { asRecord, asString } from "./record.js";
 export { plainText } from "./plain.js";
+// One rule for "a background job's folder", so the daemon's split and the
+// app's "Autopilot chats" heading always agree.
+export { isScratchPath } from "./scratch.js";
+// Teams Autopilot's sessions by title, listed apart on the phone.
+export { AUTOPILOT_TEMPLATE_PREFIX, isAutopilotTaskTitle } from "./autopilotTitle.js";

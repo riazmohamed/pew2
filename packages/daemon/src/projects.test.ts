@@ -1,5 +1,12 @@
-import { expect, test } from "bun:test";
-import { foldProjects, sessionsInProject, stratifiedSessions } from "./projects.js";
+import { describe, expect, test } from "bun:test";
+import {
+  backgroundSessions,
+  foldProjects,
+  inScratchFolder,
+  isBackgroundSession,
+  sessionsInProject,
+  stratifiedSessions,
+} from "./projects.js";
 
 test("a project is counted once however many conversations it holds", () => {
   const projects = foldProjects([
@@ -106,4 +113,60 @@ test("stratification does not reorder or duplicate what it is given", () => {
   ];
 
   expect(stratifiedSessions(sessions, 30).map((s) => s.sessionId)).toEqual(["a1", "a2"]);
+});
+
+describe("inScratchFolder", () => {
+  const temp = "/var/folders/06/08zj2tw95dgdy44cy5jvk6_w0000gp/T";
+
+  test("a background job's temp folder is scratch, whatever TMPDIR this process has", () => {
+    expect(inScratchFolder(`${temp}/.tmpUNmrpW`, "/elsewhere")).toBe(true);
+    expect(inScratchFolder(`/private${temp}/.tmpUNmrpW`, "/elsewhere")).toBe(true);
+    // This process's own TMPDIR, wherever it is.
+    expect(inScratchFolder("/scratch/me/.tmpAb12", "/scratch/me")).toBe(true);
+    expect(inScratchFolder("/private/scratch/me/.tmpAb12", "/scratch/me")).toBe(true);
+    expect(
+      inScratchFolder(
+        "C:\\Users\\r\\AppData\\Local\\Temp\\.tmpAb12",
+        "C:\\Users\\r\\AppData\\Local\\Temp",
+      ),
+    ).toBe(true);
+  });
+
+  test("projects, home and an unplaced session are not", () => {
+    expect(inScratchFolder("/Users/riaz/Desktop/projects/pew2", temp)).toBe(false);
+    expect(inScratchFolder("/Users/riaz", temp)).toBe(false);
+    expect(inScratchFolder("/Users/riaz/tmp/thing", temp)).toBe(false);
+    expect(inScratchFolder("/tmpfiles/x", temp)).toBe(false);
+    expect(inScratchFolder("", temp)).toBe(false);
+    expect(inScratchFolder(undefined, temp)).toBe(false);
+    // A degenerate TMPDIR must not hide everything.
+    expect(inScratchFolder("/Users/riaz/project", "/")).toBe(false);
+  });
+});
+
+describe("background sessions", () => {
+  const temp = "/var/folders/06/08zj2tw95dgdy44cy5jvk6_w0000gp/T";
+  const s = (sessionId: string, cwd: string, title: string, updatedAt: string) => ({
+    sessionId,
+    cwd,
+    title,
+    updatedAt,
+  });
+
+  test("WhatsApp jobs and Autopilot tasks are kept apart, a person's chats are not", () => {
+    expect(isBackgroundSession(s("a", `${temp}/.tmpA`, "You help the operator", "1"))).toBe(true);
+    expect(isBackgroundSession(s("b", "/w/.worktrees/x", "Autopilot: Xerox set-up", "1"))).toBe(
+      true,
+    );
+    expect(isBackgroundSession(s("c", "/Users/me/pew2", "fix the upload", "1"))).toBe(false);
+  });
+
+  test("each kind keeps its own newest rows, so one busy day never pushes the other off", () => {
+    const jobs = Array.from({ length: 5 }, (_, i) =>
+      s(`j${i}`, `${temp}/.tmp${i}`, "job", `2026-12-16T0${i}`),
+    );
+    const tasks = [s("t0", "/w/.worktrees/a", "Autopilot: a", "2026-12-01")];
+    const picked = backgroundSessions([...jobs, ...tasks], 2);
+    expect(picked.map((x) => x.sessionId).sort()).toEqual(["j3", "j4", "t0"].sort());
+  });
 });

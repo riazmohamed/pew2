@@ -5,6 +5,7 @@
  */
 import type { RefObject } from "react";
 import { mergeAgentSessions, replaceAgentSessionStub } from "./agentHistory";
+import { pruneGoneJobs } from "./backgroundChats";
 import { recordReceipt } from "./turnReceipts";
 import { adoptPendingSession } from "./pendingSession";
 import { foldActivity, summariseActivity, IDLE_ACTIVITY } from "./activity";
@@ -54,12 +55,30 @@ export function reduceMessage(prev: State, message: any, scope: MessageScope): S
     case "provider.capabilities": {
       // Fold in the conversations the agent already holds on disk, so
       // the drawer shows work started at the desk too.
-      const sessions = mergeAgentSessions(
+      // Background work (WhatsApp jobs, Autopilot tasks) arrives apart
+      // (`background`) so it does not take the recent list's places; merged
+      // all the same, and the drawer files it under its own headings.
+      const merged = mergeAgentSessions(
         prev.sessions,
         message.providerId,
-        message.sessions,
+        [...(message.sessions ?? []), ...(message.background ?? [])],
         message.canResume === true,
       );
+      // A daemon that sends `background` has listed every job it still
+      // holds; job rows it left out have no chat behind them any more.
+      const sessions =
+        message.providerId && Array.isArray(message.background)
+          ? pruneGoneJobs(
+              merged,
+              message.providerId,
+              new Set(
+                [...(message.sessions ?? []), ...message.background].map(
+                  (s: { sessionId: string }) => s.sessionId,
+                ),
+              ),
+              prev.sessionId,
+            )
+          : merged;
       // Always publish the provider's completion. Even an empty response
       // must clear its own skeleton while unrelated probes continue.
       return {

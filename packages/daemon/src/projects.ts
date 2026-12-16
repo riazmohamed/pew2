@@ -9,7 +9,53 @@
  *
  * Pure and ACP-free so the grouping rules are directly testable.
  */
+import { tmpdir } from "node:os";
+import { isAutopilotTaskTitle, isScratchPath } from "@pew2/protocol";
 import { folderName } from "./workspace.js";
+
+/**
+ * Whether a conversation was held in a temporary folder: a background job's
+ * scratch space, not a project anybody chose. The shared rule
+ * (`isScratchPath`, which the app applies too) plus this process's own
+ * `os.tmpdir()`, which only the daemon can see.
+ */
+export function inScratchFolder(cwd: string | undefined, tempRoot: string = tmpdir()): boolean {
+  if (isScratchPath(cwd)) return true;
+  if (!cwd?.trim()) return false;
+  const path = cwd.replace(/\\/g, "/");
+  const temp = tempRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+  // A root of "/" or "" would match everything; only a real folder counts.
+  if (temp.length <= 1) return false;
+  return [temp, `/private${temp}`].some((root) => path === root || path.startsWith(`${root}/`));
+}
+
+/**
+ * Work the phone lists under its own headings rather than as recent chats:
+ * background jobs in temp folders, and Teams Autopilot's task sessions.
+ */
+export function isBackgroundSession(session: { cwd?: string; title?: string }): boolean {
+  return inScratchFolder(session.cwd) || isAutopilotTaskTitle(session.title);
+}
+
+/**
+ * The `background` list: the newest `limit` of each kind, so a busy day of
+ * one never pushes the other off the phone. Newest first.
+ */
+export function backgroundSessions<T extends { cwd: string; title?: string; updatedAt?: string }>(
+  sessions: readonly T[],
+  limit: number,
+): T[] {
+  const newestFirst = [...sessions].sort((a, b) =>
+    (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+  );
+  const scratch = newestFirst.filter((s) => inScratchFolder(s.cwd)).slice(0, limit);
+  const tasks = newestFirst
+    .filter((s) => !inScratchFolder(s.cwd) && isAutopilotTaskTitle(s.title))
+    .slice(0, limit);
+  return [...scratch, ...tasks].sort((a, b) =>
+    (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+  );
+}
 
 interface SessionLike {
   cwd: string;

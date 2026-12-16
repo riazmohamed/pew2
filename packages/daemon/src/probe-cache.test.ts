@@ -379,3 +379,29 @@ test("a background refresh writes to the home its daemon was built for", async (
     else process.env.PEW2_HOME = home;
   }
 });
+
+test("a cache from before `background` is split on read, so a restart never mixes jobs back in", async () => {
+  const env = await tempEnv();
+  const job = "/var/folders/06/08zj2tw95dgdy44cy5jvk6_w0000gp/T/.tmpUNmrpW";
+  await writeProbeCache(
+    "ggcoder",
+    {
+      configOptions: [],
+      canResume: true,
+      sessions: [
+        { sessionId: "w", cwd: "/Users/me/project", title: "Real work" },
+        { sessionId: "j", cwd: job, title: "You help the operator" },
+      ],
+      projects: [
+        { path: "/Users/me/project", name: "project", sessions: 1 },
+        { path: job, name: ".tmpUNmrpW", sessions: 1 },
+      ],
+    },
+    env,
+  );
+
+  const cached = await readProbeCache("ggcoder", env);
+  expect(cached?.sessions.map((s) => s.sessionId)).toEqual(["w"]);
+  expect(cached?.background?.map((s) => s.sessionId)).toEqual(["j"]);
+  expect(cached?.projects?.map((p) => p.path)).toEqual(["/Users/me/project"]);
+});

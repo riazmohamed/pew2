@@ -492,6 +492,15 @@ export const ProviderCapabilities = z.object({
   providerId: z.string(),
   configOptions: z.array(ConfigOption),
   sessions: z.array(AgentSession),
+  /**
+   * Conversations held in temporary folders (background jobs such as the
+   * WhatsApp assistant's summaries), newest first and capped like
+   * `sessions`. Kept out of `sessions` and `projects` so they neither crowd
+   * the recent list nor fill the project menu; the app files them under
+   * their own heading. Optional: an older daemon mixes them into `sessions`,
+   * and an older app never sees them at all.
+   */
+  background: z.array(AgentSession).optional(),
   /** Whether those sessions can be reopened, i.e. the agent supports load. */
   canResume: z.boolean(),
   /**

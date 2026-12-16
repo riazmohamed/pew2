@@ -251,6 +251,8 @@ export interface ProviderCapabilities {
   configOptions: ConfigOption[];
   /** The agent's own stored conversations, newest first. */
   sessions: AgentSession[];
+  /** Background jobs' conversations (temporary folders), kept out of `sessions`. */
+  background?: AgentSession[];
   /** Whether those sessions can actually be reopened. */
   canResume: boolean;
   /**

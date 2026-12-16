@@ -218,3 +218,46 @@ test("a resumed conversation keeps what the phone knew about it", () => {
     runs: [],
   });
 });
+
+test("a row saved under Autopilot's template title takes the task title, and only such a row", () => {
+  const template = "## Command Template # Autopilot, from the coding agent The autopilot watches";
+  const saved: Session[] = [
+    {
+      ...local,
+      id: agentSessionKey("ggcoder", "a1"),
+      providerId: "ggcoder",
+      title: template,
+      agentSessionId: "a1",
+      turns: [],
+    },
+    {
+      ...local,
+      id: agentSessionKey("ggcoder", "b2"),
+      providerId: "ggcoder",
+      title: "My own words",
+      agentSessionId: "b2",
+      turns: [],
+    },
+  ];
+  const merged = mergeAgentSessions(
+    saved,
+    "ggcoder",
+    [
+      { sessionId: "a1", cwd: "/w", title: "Autopilot: Xerox set-up" },
+      { sessionId: "b2", cwd: "/w", title: "Autopilot: something else" },
+    ],
+    true,
+    NOW,
+  );
+  expect(merged.find((s) => s.agentSessionId === "a1")?.title).toBe("Autopilot: Xerox set-up");
+  expect(merged.find((s) => s.agentSessionId === "b2")?.title).toBe("My own words");
+  // An older daemon still sending the template changes nothing.
+  const same = mergeAgentSessions(
+    saved,
+    "ggcoder",
+    [{ sessionId: "a1", cwd: "/w", title: template }],
+    true,
+    NOW,
+  );
+  expect(same).toBe(saved);
+});

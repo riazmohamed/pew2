@@ -136,6 +136,8 @@ export abstract class DaemonProbes extends DaemonSpares {
           // the pill would name a model the next prompt was not going to use.
           configOptions: disk.configOptions,
           sessions: disk.sessions,
+          // A cache from an older daemon has none; the refresh below fills it.
+          ...(disk.background ? { background: disk.background } : {}),
           canResume: disk.canResume,
           // A cache from an older daemon has neither; the background refresh
           // below fills both in, and until then the app falls back to the
@@ -188,7 +190,7 @@ export abstract class DaemonProbes extends DaemonSpares {
         try {
           // Needed several times below, and `listSessions` is the slow call:
           // once only.
-          const { sessions, projects, all } = await booted.listSessions();
+          const { sessions, projects, all, background } = await booted.listSessions();
           // Held so choosing a project can be answered from memory. The agent was
           // already asked for every session it has; asking again per project
           // would pay the spawn and the list a second time for data this process
@@ -204,6 +206,8 @@ export abstract class DaemonProbes extends DaemonSpares {
             configOptions: booted.configOptions,
             // The agent's own history, including everything started at the desk.
             sessions,
+            // Background jobs' conversations, listed apart on the phone.
+            background,
             canResume: booted.canLoadSession,
             // The complete set of places this agent has worked, which the capped
             // `sessions` above cannot describe.

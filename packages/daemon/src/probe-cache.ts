@@ -10,6 +10,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { userProvidersDir } from "./providers/registry.js";
 import { SESSION_HISTORY_LIMIT } from "./session-history.js";
+import { backgroundSessions, inScratchFolder, isBackgroundSession } from "./projects.js";
 import type { AgentSession } from "./acp/connect.js";
 import type { ProviderCapabilities } from "./index.js";
 
@@ -53,7 +54,20 @@ export async function readProbeCache(
       ...(parsed as CachedProbe),
       // Old cache files may predate the UI limit; never briefly republish all
       // 600 rows while their background refresh runs.
-      sessions: parsed.sessions.slice(0, SESSION_HISTORY_LIMIT),
+      //
+      // Split on read as well: a file written before `background` existed has
+      // the background jobs mixed in, and it is what a restart serves first.
+      sessions: (parsed.sessions as AgentSession[])
+        .filter((session) => !isBackgroundSession(session))
+        .slice(0, SESSION_HISTORY_LIMIT),
+      background: Array.isArray(parsed.background)
+        ? (parsed.background as AgentSession[])
+        : backgroundSessions(parsed.sessions as AgentSession[], SESSION_HISTORY_LIMIT),
+      projects: Array.isArray(parsed.projects)
+        ? (parsed.projects as { path: string }[]).filter(
+            (project) => !inScratchFolder(project.path),
+          )
+        : parsed.projects,
       allSessions: Array.isArray(parsed.allSessions) ? parsed.allSessions : undefined,
     };
   } catch {

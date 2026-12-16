@@ -19,6 +19,7 @@
  * directly testable.
  */
 import { folderName } from "./projectFolder";
+import { isAutopilotTaskTitle, isScratchPath } from "@pew2/protocol";
 import type { Session } from "./useDaemon";
 
 /** A project as the drawer offers it. */
@@ -59,13 +60,18 @@ export function projectsForProvider(
   const byPath = new Map<string, Project>();
   for (const project of announced ?? []) {
     if (!project.path || !project.name) continue;
+    // A background job's temp folder is not a project anybody chose; an older
+    // daemon still announces them (see `backgroundChats.ts`).
+    if (isScratchPath(project.path)) continue;
     byPath.set(project.path, { ...project });
   }
 
   for (const session of sessions) {
     if (session.providerId !== providerId) continue;
     const path = session.cwd;
-    if (!path) continue;
+    // Background work's folders (temp dirs, Autopilot worktrees) are not
+    // projects anybody chose; see `backgroundChats.ts`.
+    if (!path || isScratchPath(path) || isAutopilotTaskTitle(session.title)) continue;
     const name = folderName(path);
     if (!name) continue;
     // The daemon's count is over the agent's whole history; a session already

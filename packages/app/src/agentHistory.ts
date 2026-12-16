@@ -8,6 +8,7 @@
  *
  * Kept pure and react-free so the merge rules are directly testable.
  */
+import { AUTOPILOT_TEMPLATE_PREFIX } from "@pew2/protocol";
 import type { Session } from "./useDaemon";
 
 /** A session entry as the daemon reports it, straight from ACP `session/list`. */
@@ -94,6 +95,8 @@ export function mergeAgentSessions(
 ): Session[] {
   if (!providerId || !canResume || !incoming?.length) return existing;
 
+  existing = retitleAutopilotRows(existing, incoming);
+
   // Match on the agent's id as well as ours: once a stub is resumed it is
   // tracked under a daemon session id, and must not reappear as a duplicate.
   const seen = new Set(existing.map((s) => s.agentSessionId ?? s.id));
@@ -116,6 +119,33 @@ export function mergeAgentSessions(
 
   if (discovered.length === 0) return existing;
   return [...existing, ...discovered].sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/**
+ * Rows this phone saved under OG Coder's raw title for a Teams Autopilot
+ * session ("## Command Template # Autopilot…", the expanded `/autopilot take`
+ * command) take the task title the daemon now sends instead. Only those: a
+ * merge otherwise never renames a row, and nothing else is touched. Same
+ * array when nothing changes, so no re-render is queued.
+ */
+function retitleAutopilotRows(existing: Session[], incoming: WireAgentSession[]): Session[] {
+  const better = new Map<string, string>();
+  for (const s of incoming) {
+    const title = s.title?.trim();
+    if (s.sessionId && title && !title.startsWith(AUTOPILOT_TEMPLATE_PREFIX))
+      better.set(s.sessionId, title);
+  }
+  if (better.size === 0) return existing;
+  let changed = false;
+  const next = existing.map((row) => {
+    if (!row.title.trimStart().startsWith(AUTOPILOT_TEMPLATE_PREFIX) || !row.agentSessionId)
+      return row;
+    const title = better.get(row.agentSessionId);
+    if (!title) return row;
+    changed = true;
+    return { ...row, title };
+  });
+  return changed ? next : existing;
 }
 
 /** ISO 8601 -> epoch ms, ignoring anything unparseable. */

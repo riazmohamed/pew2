@@ -133,6 +133,8 @@ export interface AgentSessionList {
   sessions: AgentSession[];
   projects: AgentProject[];
   all: AgentSession[];
+  /** Conversations in temporary folders (background jobs), newest first, capped. */
+  background: AgentSession[];
 }
 
 /** A slash command the agent offers, as advertised over ACP. */

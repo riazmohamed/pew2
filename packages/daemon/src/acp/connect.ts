@@ -12,7 +12,13 @@ import type { StoredAttachment } from "../attachments.js";
 import { promptBlocks, type PromptCapabilities } from "./promptBlocks.js";
 import { SESSION_HISTORY_LIMIT } from "../session-history.js";
 import { hydrateMessageCounts } from "./messageCounts.js";
-import { foldProjects, stratifiedSessions } from "../projects.js";
+import { retitleAutopilotSessions } from "./autopilot-titles.js";
+import {
+  backgroundSessions,
+  foldProjects,
+  isBackgroundSession,
+  stratifiedSessions,
+} from "../projects.js";
 import { withStdoutPipe } from "./stdout-pipe.js";
 import { DETACH_CHILDREN, registerChild, terminateChild, unregisterChild } from "../children.js";
 
@@ -651,7 +657,7 @@ export async function connectProvider(options: ConnectOptions): Promise<AcpSessi
     },
 
     async listSessions(): Promise<AgentSessionList> {
-      if (!canListSessions) return { sessions: [], projects: [], all: [] };
+      if (!canListSessions) return { sessions: [], projects: [], all: [], background: [] };
       const result = (await connection.agent.request("session/list", {})) as {
         sessions?: (AgentSession & { _meta?: { messageCount?: unknown } })[];
       };
@@ -674,19 +680,33 @@ export async function connectProvider(options: ConnectOptions): Promise<AcpSessi
         // list in the order the drawer renders it.
         .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
 
+      // OG Coder titles Teams Autopilot's sessions with the expanded
+      // `/autopilot take` template; name them after their task instead.
+      // Before the fold so the cache and per-project lists carry it too.
+      if (provider.manifest.id === "ggcoder") await retitleAutopilotSessions(all);
+
       // Folded from the uncapped list deliberately: the cap below is a
       // recent-work window, and grouping *that* would offer only the projects
       // the user has touched this week as if they were all that existed.
-      const projects = foldProjects(all);
+      // Background work is left out of what the phone is shown as recent
+      // chats and projects: background jobs' temp folders, and Teams
+      // Autopilot's task sessions (each in its own worktree, so each would be
+      // a "project" with a guaranteed row). `all` keeps them: it is also where
+      // a resume finds the folder a conversation was recorded in.
+      const listable = all.filter((session) => !isBackgroundSession(session));
+      const projects = foldProjects(listable);
       // Stratified rather than a flat slice: with dozens of projects sharing
       // one thirty-row window, a flat cap leaves a repo nobody opened this
       // week with no row at all, which reads on the phone as the conversation
       // having been lost. One row per project first, then the newest overall.
-      const sessions = stratifiedSessions(all, SESSION_HISTORY_LIMIT);
+      const sessions = stratifiedSessions(listable, SESSION_HISTORY_LIMIT);
+      // Kept apart rather than dropped: the app lists them under their own
+      // heading, so the work is still there to open without crowding the rest.
+      const background = backgroundSessions(all, SESSION_HISTORY_LIMIT);
 
       // Both agents have local indexes that are dramatically faster than
       // loading 30 transcripts one-by-one over ACP just to count visible rows.
-      await hydrateMessageCounts(provider.manifest.id, sessions);
+      await hydrateMessageCounts(provider.manifest.id, [...sessions, ...background]);
 
       // No per-session counting pass beyond that.
       //
@@ -701,7 +721,7 @@ export async function connectProvider(options: ConnectOptions): Promise<AcpSessi
       // with a cursor; the count is simply absent when the agent does not
       // supply one, which the app already renders as a plain title.
 
-      return { sessions, projects, all };
+      return { sessions, projects, all, background };
     },
     async setConfigOption(configId: string, value: string | boolean) {
       try {

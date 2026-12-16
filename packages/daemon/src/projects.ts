@@ -10,7 +10,7 @@
  * Pure and ACP-free so the grouping rules are directly testable.
  */
 import { tmpdir } from "node:os";
-import { isAutopilotTaskTitle, isScratchPath } from "@pew2/protocol";
+import { isAutopilotTaskTitle, isScratchPath, isWhatsAppJobTitle } from "@pew2/protocol";
 import { folderName } from "./workspace.js";
 
 /**
@@ -34,7 +34,12 @@ export function inScratchFolder(cwd: string | undefined, tempRoot: string = tmpd
  * background jobs in temp folders, and Teams Autopilot's task sessions.
  */
 export function isBackgroundSession(session: { cwd?: string; title?: string }): boolean {
-  return inScratchFolder(session.cwd) || isAutopilotTaskTitle(session.title);
+  return isJobSession(session) || isAutopilotTaskTitle(session.title);
+}
+
+/** A WhatsApp assistant job: its temp folder, or (once that is gone) its opening words. */
+function isJobSession(session: { cwd?: string; title?: string }): boolean {
+  return inScratchFolder(session.cwd) || isWhatsAppJobTitle(session.title);
 }
 
 /**
@@ -48,9 +53,9 @@ export function backgroundSessions<T extends { cwd: string; title?: string; upda
   const newestFirst = [...sessions].sort((a, b) =>
     (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
   );
-  const scratch = newestFirst.filter((s) => inScratchFolder(s.cwd)).slice(0, limit);
+  const scratch = newestFirst.filter((s) => isJobSession(s)).slice(0, limit);
   const tasks = newestFirst
-    .filter((s) => !inScratchFolder(s.cwd) && isAutopilotTaskTitle(s.title))
+    .filter((s) => !isJobSession(s) && isAutopilotTaskTitle(s.title))
     .slice(0, limit);
   return [...scratch, ...tasks].sort((a, b) =>
     (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),

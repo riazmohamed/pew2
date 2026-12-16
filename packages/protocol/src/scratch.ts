@@ -26,3 +26,22 @@ export function isScratchPath(cwd: string | undefined): boolean {
   // Windows per-user temp.
   return /^[A-Za-z]:\/Users\/[^/]+\/AppData\/Local\/Temp(\/|$)/i.test(path);
 }
+
+/**
+ * The WhatsApp assistant's jobs by their opening words, which every one of its
+ * prompts starts with (`rinaztec_assistant` `runner/src/{tasks,assist,prompt}.rs`).
+ *
+ * The folder alone is not enough: reopening a job whose saved chat has gone
+ * makes the daemon fall back to the agent's last workspace, and the row then
+ * carries that project's path, so it walked back into the main list (16 Dec).
+ */
+const WHATSAPP_JOB_OPENINGS = [
+  "You help the operator (Riaz",
+  "You are drafting a WhatsApp reply on behalf of the operator",
+  "You are the assistant for Riaz Mohamed's WhatsApp line",
+];
+
+export function isWhatsAppJobTitle(title: string | undefined): boolean {
+  const t = (title ?? "").trimStart();
+  return WHATSAPP_JOB_OPENINGS.some((opening) => t.startsWith(opening));
+}

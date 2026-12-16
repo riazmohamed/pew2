@@ -73,3 +73,13 @@ test("a job row the daemon no longer lists is dropped; nothing else is", () => {
   expect(pruned.map((r) => r.id)).toEqual(["kept", "open", "other", "t", "w"]);
   expect(pruneGoneJobs(pruned, "ggcoder", new Set(["kept"]), "open")).toBe(pruned);
 });
+
+test("a job reopened into another project's folder is still a job, and pruned when gone", () => {
+  const moved = {
+    ...job("daf3ccf9", 9),
+    cwd: "/Users/riaz/tmc-work",
+    agentSessionId: "daf3ccf9",
+  };
+  expect(chatGroup(moved)).toBe("jobs");
+  expect(pruneGoneJobs([moved], "ggcoder", new Set())).toEqual([]);
+});

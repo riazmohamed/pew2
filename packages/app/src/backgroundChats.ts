@@ -15,7 +15,7 @@
  *
  * Pure and Expo-free, for `bun test`.
  */
-import { isAutopilotTaskTitle, isScratchPath } from "@pew2/protocol";
+import { isAutopilotTaskTitle, isScratchPath, isWhatsAppJobTitle } from "@pew2/protocol";
 import type { Session } from "./useDaemon";
 
 export type ChatGroup = "autopilot" | "jobs";
@@ -32,7 +32,9 @@ type Classified = Pick<Session, "cwd" | "title">;
 
 /** Which heading a conversation belongs under, or undefined for the main list. */
 export function chatGroup(session: Classified): ChatGroup | undefined {
-  if (isScratchPath(session.cwd)) return "jobs";
+  // By opening words too: a reopened job whose chat is gone is given the
+  // agent's last workspace as its folder.
+  if (isScratchPath(session.cwd) || isWhatsAppJobTitle(session.title)) return "jobs";
   if (isAutopilotTaskTitle(session.title)) return "autopilot";
   return undefined;
 }

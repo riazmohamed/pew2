@@ -28,8 +28,9 @@ import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import { theme } from "../theme";
 import { canvasOverlay } from "./canvasOverlay";
 
-// The exact canvas RGB: the flat fallback's colour.
-const CANVAS_OVERLAY = canvasOverlay(theme.color.bg);
+// The flat fallback is the canvas itself, opaque: at 92% the thread's text was
+// still legible behind the title and the composer on Android.
+const CANVAS_OVERLAY = canvasOverlay(theme.color.bg, 1);
 // Lighter tint over the blur, so the blur is visible but text stays quiet.
 const BLUR_TINT_ALPHA = 0.55;
 const BLUR_TINT = canvasOverlay(theme.color.bg, BLUR_TINT_ALPHA);

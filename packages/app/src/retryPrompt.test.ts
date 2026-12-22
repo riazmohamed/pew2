@@ -71,3 +71,15 @@ test("an ordinary conversation offers nothing", () => {
   expect(retryTarget([turn("user", "hi"), turn("agent", "hello")])).toBeUndefined();
   expect(retryTarget([])).toBeUndefined();
 });
+
+test("a tool line is stepped over, above the failure and below it", () => {
+  const tools: Turn = { id: "t", role: "tools", text: "", tools: [] };
+  const target = retryTarget([
+    turn("user", "run the build"),
+    tools,
+    turn("system", "Agent exited with code 1", "fail"),
+    // A tool that reported in after the turn was rejected.
+    { ...tools, id: "late" },
+  ]);
+  expect(target).toEqual({ key: "fail", prompt: "run the build" });
+});

@@ -57,6 +57,7 @@ import { ConversationRestore, type ConversationRestoreProps } from "./Conversati
 import { useStatusRowHeight } from "./useStatusRowHeight";
 import { type TurnReceipt as Receipt } from "../activity";
 import { retryTarget } from "../retryPrompt";
+import { liveToolRowKey } from "../toolRows";
 import type { Turn as TurnData } from "../useDaemon";
 import { isEmptyTurn } from "../chunks";
 import { streamIdentityKey, type LiveStreamIdentity } from "../smoothText";
@@ -155,6 +156,14 @@ type Props = {
   onRetry: (text: string) => void;
   /** Opens the tool sheet for the receipt's turn. */
   onOpenTools?: () => void;
+  /** Opens the tool sheet for one tool line. Must be stable: cells memo on it. */
+  onOpenToolRow?: (key: string) => void;
+  /**
+   * The agent is mid-turn, whatever is on screen. Unlike `working`, which is
+   * the indicator's rule and goes quiet while the answer streams, this is what
+   * says a tool line may still be running.
+   */
+  busy?: boolean;
 };
 
 /** The entrance clock, read only from cells as they first render. */
@@ -178,6 +187,8 @@ function ChatThreadView(
     onOpenThought,
     onRetry,
     onOpenTools,
+    onOpenToolRow,
+    busy,
   }: Props,
   ref: React.Ref<ChatThreadRef>,
 ) {
@@ -191,6 +202,8 @@ function ChatThreadView(
   const retry = useMemo(() => (working ? undefined : retryTarget(turns)), [turns, working]);
   const retryKey = retry?.key;
   const retryPrompt = retry?.prompt;
+  // A string, for the same reason: one row's flag, not a prop on every cell.
+  const liveToolsKey = useMemo(() => liveToolRowKey(turns, busy === true), [turns, busy]);
 
   // Entrance gating: FlashList recycles cells, so a mount is not a new turn.
   // Each key's entrance is decided once: the first batch the thread sees (a
@@ -405,11 +418,23 @@ function ChatThreadView(
             onOpenThought={onOpenThought}
             retryPrompt={keyExtractor(item) === retryKey ? retryPrompt : undefined}
             onRetry={onRetry}
+            onOpenTools={onOpenToolRow}
+            toolsLive={key === liveToolsKey ? true : undefined}
           />
         </Dissolve>
       );
     },
-    [onOpenThought, onRetry, retryKey, retryPrompt, activeStream, earlierShown, earlierOffset],
+    [
+      onOpenThought,
+      onRetry,
+      onOpenToolRow,
+      liveToolsKey,
+      retryKey,
+      retryPrompt,
+      activeStream,
+      earlierShown,
+      earlierOffset,
+    ],
   );
 
   // Mirrored into a ref so the inset effect below can read "is the reader at the

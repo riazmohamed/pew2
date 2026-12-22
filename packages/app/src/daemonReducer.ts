@@ -8,12 +8,12 @@ import { mergeAgentSessions, pruneGoneProjects, replaceAgentSessionStub } from "
 import { pruneGoneJobs } from "./backgroundChats";
 import { recordReceipt } from "./turnReceipts";
 import { adoptPendingSession } from "./pendingSession";
-import { foldActivity, summariseActivity, IDLE_ACTIVITY } from "./activity";
+import { foldActivity, readToolPatch, summariseActivity, IDLE_ACTIVITY } from "./activity";
 import { findDuplicateError } from "./errorDedup";
 import { isEmptyChunk, readChunk, readPlan } from "./chunks";
 import { readAvailableCommands } from "./slashCommands";
 import { readUsage } from "./contextUsage";
-import { applyChunk, capTurns, isOptimistic } from "./replayFold";
+import { applyEvent, capTurns, isOptimistic } from "./replayFold";
 import { readPermissionRequest } from "./permissions";
 import type { Session } from "./daemonTypes";
 import { firstUserText, type State, type TurnFinished } from "./daemonState";
@@ -321,14 +321,16 @@ export function reduceMessage(prev: State, message: any, scope: MessageScope): S
         };
       }
 
-      const chunk = readChunk(payload);
-      if (!chunk || isEmptyChunk(chunk)) return base;
+      // Refused before the transcript is copied: most events that reach
+      // here (a mode change, a session notice) are neither a chunk nor a tool.
+      if (isEmptyChunk(readChunk(payload)) && !readToolPatch(payload)) return base;
 
       const turns = [...prev.turns];
       // Shared with the replay fold and with background sessions, so a
       // conversation reads the same whether it was watched live, caught
       // up after a drop, or written while the user was elsewhere.
-      applyChunk(turns, `${message.sessionId}:${message.seq}`, chunk);
+      const { chunk, changed } = applyEvent(turns, `${message.sessionId}:${message.seq}`, payload);
+      if (!changed) return base;
       // Bounded here rather than inside that helper: this is the one
       // place a turn is added to the visible transcript, and it runs for
       // every chunk of every streamed answer.
@@ -341,7 +343,7 @@ export function reduceMessage(prev: State, message: any, scope: MessageScope): S
               ...session,
               turns: capped,
               title:
-                session.title === "New conversation" && chunk.role === "user"
+                session.title === "New conversation" && chunk?.role === "user"
                   ? chunk.text.trim().slice(0, 60)
                   : session.title,
             }
@@ -352,7 +354,12 @@ export function reduceMessage(prev: State, message: any, scope: MessageScope): S
         ...base,
         turns: capped,
         sessions,
-        busy: chunk.role === "ken" || chunk.role === "note" ? base.busy : chunk.role !== "system",
+        // A tool call alone leaves `busy` as it was, as it did before tool
+        // lines were rows: the activity fold above is what tracks it.
+        busy:
+          !chunk || chunk.role === "ken" || chunk.role === "note"
+            ? base.busy
+            : chunk.role !== "system",
       };
     }
 

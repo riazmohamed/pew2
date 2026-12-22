@@ -94,11 +94,12 @@ export function ScreenTopBar({
         onLayout={(e) => setNavHeight(e.nativeEvent.layout.height)}
       >
         <View style={styles.topBar}>
-          {/* Both sides the same fixed width, sized for the wider one, so the
-            title is centred on the screen and is what gives way: it truncates
-            instead of pushing a button off the edge. Two controls on the right
-            in a goal, and in a thread when voice adds Talk beside compose. */}
-          <View style={twoRight ? [styles.navActionsGoal, styles.navLeadGoal] : styles.navAction}>
+          {/* The sides are fixed and the title is what gives way: it truncates
+            instead of pushing a button off the edge. With one control a side the
+            title is centred. With two on the right (a goal, or Talk beside
+            compose) it starts beside the menu instead: matching the menu side to
+            two controls' width left a chat's name about eight letters. */}
+          <View style={styles.navAction}>
             {/* The dot below is pinned to this box, so it stays on the menu
               button however wide the side it sits in is. */}
             <View>
@@ -129,8 +130,9 @@ export function ScreenTopBar({
             <Text
               // The wrapper takes the row's `flex: 1`; inside its column the title's
               // own `flex: 1` would size it from zero height and pin it to the top.
-              style={[styles.sessionTitle, titleText]}
-              numberOfLines={1}
+              style={[styles.sessionTitle, titleText, twoRight && titleLead]}
+              // Two lines: beside three controls one line held about eight letters.
+              numberOfLines={2}
               ellipsizeMode="tail"
               accessibilityRole="header"
               accessibilityLabel={sessionTitle}
@@ -403,4 +405,5 @@ const deskSheet = {
   cancel: { color: theme.color.textDim },
 } as const;
 const titleBox = { flex: 1, minWidth: 0, justifyContent: "center" } as const;
-const titleText = { flex: 0, alignSelf: "stretch" } as const;
+const titleText = { flex: 0, alignSelf: "stretch", lineHeight: 20 } as const;
+const titleLead = { textAlign: "left" } as const;

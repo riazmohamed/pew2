@@ -6,7 +6,7 @@
  * modules) without the 2,000 lines of socket handling around them.
  * `useDaemon.ts` re-exports every one, so existing imports keep working.
  */
-import type { TurnReceipt } from "./activity";
+import type { ToolRun, TurnReceipt } from "./activity";
 import type { KenMeta } from "./chunks";
 import type { ContextUsage } from "./contextUsage";
 import type { ChatImage } from "./images";
@@ -84,8 +84,15 @@ export interface Turn {
    * on turns born with a server id, which never changes.
    */
   key?: string;
-  role: "user" | "agent" | "thought" | "system" | "ken" | "note";
+  role: "user" | "agent" | "thought" | "system" | "ken" | "note" | "tools";
   text: string;
+  /**
+   * Only on role "tools": the tool calls of one stretch of work, drawn as a
+   * single line between two pieces of prose (`toolRows.ts`). `text` is empty
+   * there: a tool line is work, not something said, and everything that reads
+   * a turn's words should find none.
+   */
+  tools?: ToolRun[];
   /** Only on role "ken": the Autopilot phase and round. */
   ken?: KenMeta;
   /**

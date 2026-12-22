@@ -17,6 +17,7 @@ import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { theme } from "../theme";
 import { ChatThread, type ChatThreadRef } from "./ChatThread";
+import { ToolSheet } from "./ToolSheet";
 import type { Turn } from "../useDaemon";
 import { useAppActive } from "./useAppActive";
 import { MarkdownStreamHarness } from "./MarkdownStream.harness";
@@ -89,7 +90,41 @@ const IMAGE: Turn = {
     },
   ],
 };
-type Fixture = "baseline" | "burst" | "replay" | "image" | "loading" | "fade";
+/**
+ * Tool lines, which need a turn that used tools: one finished run with a
+ * failure, between two replies and under a Thought, and one still running.
+ */
+const TOOLS: Turn[] = [
+  { id: "tools:u1", role: "user", text: "Run the tests and fix what fails." },
+  { id: "tools:th", role: "thought", text: "Read the config, then run the suite." },
+  {
+    id: "tools:done",
+    role: "tools",
+    text: "",
+    tools: [
+      { id: "a", title: "read(package.json)", kind: "read", status: "completed" },
+      { id: "b", title: "read(src/cursors.ts)", kind: "read", status: "completed" },
+      { id: "c", title: "grep(alreadySeen)", kind: "search", status: "completed" },
+      {
+        id: "d",
+        title: "bash(npm test)",
+        kind: "execute",
+        status: "failed",
+        content: [{ type: "content", text: "Exit code: 1\n1 fail\n12 pass" }],
+      },
+      { id: "e", title: "edit(src/cursors.ts)", kind: "edit", status: "completed" },
+    ],
+  },
+  { id: "tools:a1", role: "agent", text: "One test failed; I fixed the cursor check." },
+  { id: "tools:u2", role: "user", text: "Run them again." },
+  {
+    id: "tools:live",
+    role: "tools",
+    text: "",
+    tools: [{ id: "f", title: "bash(npm test)", kind: "execute", status: "in_progress" }],
+  },
+];
+type Fixture = "baseline" | "burst" | "replay" | "image" | "loading" | "fade" | "tools";
 
 export default function ChatThreadHarness() {
   useEffect(() => {
@@ -103,6 +138,7 @@ export default function ChatThreadHarness() {
   const [generation, setGeneration] = useState(0);
   const [chunk, setChunk] = useState(0);
   const [restoreStep, setRestoreStep] = useState(-1);
+  const [toolRow, setToolRow] = useState<string | undefined>(undefined);
   const active = useAppActive();
   useEffect(() => {
     if ((fixture !== "burst" && fixture !== "fade") || !active || chunk >= BURST.length) return;
@@ -130,6 +166,8 @@ export default function ChatThreadHarness() {
     ];
   }
   if (fixture === "image") turns = [IMAGE];
+  if (fixture === "tools") turns = TOOLS;
+  const sheetRow = turns.find((row) => row.id === toolRow);
   if (fixture === "loading" || fixture === "fade") turns = [];
 
   return (
@@ -166,20 +204,29 @@ export default function ChatThreadHarness() {
           onOpenThought={() => {}}
           onRetry={() => {}}
           onOpenTools={() => {}}
+          onOpenToolRow={setToolRow}
+          busy={fixture === "tools"}
+        />
+        <ToolSheet
+          visible={sheetRow !== undefined}
+          tools={sheetRow?.tools ?? []}
+          onClose={() => setToolRow(undefined)}
         />
 
         <View style={styles.fixtures}>
-          {(["baseline", "burst", "replay", "image", "loading", "fade"] as const).map((name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="button"
-              accessibilityState={{ selected: fixture === name }}
-              style={styles.button}
-              onPress={() => select(name)}
-            >
-              <Text style={styles.buttonText}>{name}</Text>
-            </Pressable>
-          ))}
+          {(["baseline", "burst", "replay", "image", "loading", "fade", "tools"] as const).map(
+            (name) => (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityState={{ selected: fixture === name }}
+                style={styles.button}
+                onPress={() => select(name)}
+              >
+                <Text style={styles.buttonText}>{name}</Text>
+              </Pressable>
+            ),
+          )}
         </View>
         {fixture === "fade" && (
           <View style={styles.loading}>

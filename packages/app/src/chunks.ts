@@ -49,8 +49,13 @@ export function isEmptyChunk(chunk: Chunk | undefined): boolean {
 }
 
 /** Display-only guard. Unlike chunk acceptance, whitespace has no visible row. */
-export function isEmptyTurn(turn: Chunk): boolean {
-  return !turn.text.trim() && !turn.images?.length;
+export function isEmptyTurn(turn: {
+  role?: string;
+  text: string;
+  images?: readonly unknown[];
+  tools?: readonly unknown[];
+}): boolean {
+  return !turn.text.trim() && !turn.images?.length && !turn.tools?.length;
 }
 
 /** Concatenated text of a content field, which may be a block or an array. */

@@ -192,3 +192,32 @@ test("flushing after navigation updates owner cache only", () => {
   expect(next.activity).toBe(other.activity);
   expect(next.sessions[0]!.turns[0]!.text).toBe("owner's text");
 });
+test("the reply after a tool line streams live as its own bubble; thoughts fold above the line", () => {
+  const tools: Turn = {
+    id: "a:2",
+    role: "tools",
+    text: "",
+    tools: [{ id: "t", title: "bash", kind: "execute", status: "completed" }],
+  };
+  const before = { ...foldStreamBatch(state(), [event("Looking.")], 1) };
+  const withTools: typeof before = {
+    ...before,
+    turns: [...before.turns, tools],
+    activeStream: undefined,
+  };
+  // A tool call bumps the generation (`resetStream`); the next prose is a new stream.
+  const after = foldStreamBatch(withTools, [event("Fixed", 3), event(" it.", 4)], 2);
+  expect(after.turns.map((turn) => turn.role)).toEqual(["agent", "tools", "agent"]);
+  expect(after.turns[2]!.text).toBe("Fixed it.");
+  expect(after.activeStream).toEqual({ sessionId: "a", turnKey: "a:3", generation: 2 });
+  expect(foldStreamBatch(after, [event(" More.", 5)], 2).activeStream).toEqual(after.activeStream);
+
+  const thinking = foldStreamBatch(
+    { ...withTools, turns: [{ id: "a:0", role: "thought", text: "one" }, tools] },
+    [event("two", 6, "a", "thought")],
+    2,
+  );
+  expect(thinking.turns.map((turn) => turn.role)).toEqual(["thought", "tools"]);
+  expect(thinking.turns[0]!.text).toContain("two");
+  expect(thinking.activeStream).toBeUndefined();
+});

@@ -23,3 +23,12 @@ export function folderName(cwd: string | undefined): string | undefined {
   if (last && /^[a-zA-Z]:$/.test(last)) return undefined;
   return last;
 }
+
+/**
+ * A folder name as a label. A scratch folder (`.tmpJpYmNv`, `tmpab12cd34`) is
+ * not a project anyone would recognise, so it reads as none.
+ */
+export function projectLabel(name: string | undefined): string | undefined {
+  if (!name) return undefined;
+  return /^\.?tmp[A-Za-z0-9_]{6,8}$/.test(name) ? "No project" : name;
+}

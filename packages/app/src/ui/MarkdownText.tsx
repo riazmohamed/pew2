@@ -172,7 +172,7 @@ function stylesFor(
     },
     codeInline: {
       color: theme.color.text,
-      backgroundColor: theme.color.surfacePressed,
+      backgroundColor: theme.color.codeTint,
       borderRadius: theme.radius.sm,
       paddingHorizontal: theme.space(1),
       fontFamily: monospace,

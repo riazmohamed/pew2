@@ -19,6 +19,7 @@ import { Dissolve } from "./motion/Dissolve";
 import { Pew } from "../pew/Pew";
 import { homeMood, pewInk } from "../pew/palette";
 import type { PewMood } from "../pew/engine";
+import { Label } from "./stage/Label";
 import { Led } from "./stage/Led";
 import { PressScale } from "./stage/PressScale";
 import { dashedOutline } from "./stage/DashedRule";
@@ -196,13 +197,9 @@ export function HomeGreeting({
                   accessibilityLabel={`${chat.title}, ${chat.startedAt > 0 ? lastActiveLabel(chat.startedAt) : "earlier"}`}
                   accessibilityHint="Opens this conversation"
                 >
-                  <Led
-                    tone="dim"
-                    size={theme.stage.ledSize}
-                    maxFontSizeMultiplier={CARD_FONT_SCALE}
-                  >
+                  <Label tone="dim" maxFontSizeMultiplier={CARD_FONT_SCALE}>
                     {chat.startedAt > 0 ? lastActiveLabel(chat.startedAt) : "earlier"}
-                  </Led>
+                  </Label>
                   <Text
                     style={styles.cardTitle}
                     numberOfLines={2}

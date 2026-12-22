@@ -21,9 +21,12 @@ import { CommandToken } from "./CommandToken";
 import { MessageTextContext, openCopyMenu } from "./copyMenu";
 import { splitCommand } from "../slashCommands";
 import { isEmptyTurn } from "../chunks";
+import { stripSteeringFrame } from "../steeringFrame";
 import { touchSlop } from "./controls";
 import { haptics } from "./haptics";
 import { Led } from "./stage/Led";
+import { Label } from "./stage/Label";
+import { toolSummary } from "../toolRows";
 import {
   adaptiveUserBubbleStyle,
   blockUserBubbleStyle,
@@ -53,6 +56,10 @@ interface TurnProps {
   retryPrompt?: string;
   /** Sends it. Must be stable: cells memo on it. */
   onRetry?: (text: string) => void;
+  /** Opens a tool line's run in the tool sheet, by the row's key. Must be stable. */
+  onOpenTools?: (key: string) => void;
+  /** Only on the tool line still running: it reads "Running…" until it is not. */
+  toolsLive?: boolean;
 }
 
 /**
@@ -70,15 +77,18 @@ interface TurnProps {
  * a reply a block at a time instead of as one grouped utterance.
  */
 function TurnView(props: TurnProps) {
-  const text = props.turn.text.trimEnd();
+  const text = shownText(props.turn);
   if (isEmptyTurn(props.turn)) return null;
+  // A tool line has no words to copy, so the hold does nothing there; the tap
+  // beside it still takes the keyboard down like any other row.
+  const copies = props.turn.role !== "tools";
   return (
     <MessageTextContext.Provider value={text}>
       <Pressable
         accessible={false}
         onPress={Keyboard.dismiss}
         delayLongPress={350}
-        onLongPress={() => openCopyMenu(text)}
+        onLongPress={copies ? () => openCopyMenu(text) : undefined}
       >
         <TurnBody {...props} />
       </Pressable>
@@ -86,14 +96,64 @@ function TurnView(props: TurnProps) {
   );
 }
 
-function TurnBody({ turn, onOpenThought, retryPrompt, onRetry, liveIdentity }: TurnProps) {
+/**
+ * The tools of one stretch of work, as a single line between two replies.
+ *
+ * A footnote on the conversation, not part of it: the system face, dim, on the
+ * agent's rail like the Thought row above it. The whole run opens in the tool
+ * sheet, so the thread stays one line tall however much the agent did.
+ */
+function ToolLine({ turn, onOpenTools, toolsLive }: TurnProps) {
+  const label = toolSummary(turn.tools ?? [], toolsLive === true);
+  return (
+    <View style={styles.thoughtRow}>
+      <Pressable
+        onPress={() => {
+          haptics.tap();
+          onOpenTools?.(turn.key ?? turn.id);
+        }}
+        disabled={!onOpenTools}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}. Show what it did`}
+        hitSlop={touchSlop(theme.space(1.5))}
+        style={({ pressed }) => [styles.thoughtToggle, pressed && styles.thoughtPressed]}
+      >
+        {/* Two lines, not one: a long run counts six kinds of work, and the
+            failures come last, which is the part a cut-off line would lose. */}
+        <Label tone="dim" style={styles.toolsLabel} numberOfLines={2}>
+          {label}
+        </Label>
+        <Label tone="dim">›</Label>
+      </Pressable>
+    </View>
+  );
+}
+
+function shownText(turn: TurnModel): string {
+  const text = turn.text.trimEnd();
+  return turn.role === "user" ? stripSteeringFrame(text) : text;
+}
+
+function TurnBody({
+  turn,
+  onOpenThought,
+  retryPrompt,
+  onRetry,
+  liveIdentity,
+  onOpenTools,
+  toolsLive,
+}: TurnProps) {
   const images = turn.images ?? [];
   // A turn with pictures and no words is normal: an image generation tool's
   // result arrives as content alone. Only a turn with neither renders nothing.
   if (isEmptyTurn(turn)) return null;
   // Preserve leading indentation: CommonMark uses it for indented code blocks.
-  const text = turn.text.trimEnd();
+  const text = shownText(turn);
   const hasText = text.trim().length > 0;
+
+  if (turn.role === "tools") {
+    return <ToolLine turn={turn} onOpenTools={onOpenTools} toolsLive={toolsLive} />;
+  }
 
   if (turn.role === "user") {
     // A sent command keeps the same treatment it had in the composer, so the
@@ -253,6 +313,10 @@ export const Turn = memo(
     // whole transcript and only changes on the tail.
     before.retryPrompt === after.retryPrompt &&
     before.onRetry === after.onRetry &&
+    before.onOpenTools === after.onOpenTools &&
+    // Undefined on every row but tool lines; a tool update replaces the array.
+    before.toolsLive === after.toolsLive &&
+    before.turn.tools === after.turn.tools &&
     before.turn.text === after.turn.text &&
     before.turn.role === after.turn.role &&
     before.turn.ken?.phase === after.turn.ken?.phase &&
@@ -320,6 +384,8 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space(0.5),
   },
   thoughtPressed: { opacity: 0.6 },
+  // Gives way before the chevron does, so a long run still shows it opens.
+  toolsLabel: { flexShrink: 1 },
   systemRow: { width: "100%", gap: theme.space(2) },
   systemError: { flexDirection: "row", alignItems: "flex-start", gap: theme.space(2) },
   systemText: { flex: 1 },

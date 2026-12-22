@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { folderName } from "./projectFolder";
+import { folderName, projectLabel } from "./projectFolder";
 
 test("a full path reduces to its folder", () => {
   expect(folderName("/Users/kenkai/gg-projects/pew2")).toBe("pew2");
@@ -34,4 +34,12 @@ test("a Windows desktop's path shows the folder, not the whole drive path", () =
   expect(folderName("D:\\")).toBeUndefined();
   // A UNC share still names its last segment.
   expect(folderName("\\\\build-server\\share\\pew2")).toBe("pew2");
+});
+
+test("a scratch folder is not shown as a project", () => {
+  expect(projectLabel(".tmpJpYmNv")).toBe("No project");
+  expect(projectLabel("tmpab12cd34")).toBe("No project");
+  expect(projectLabel("Tmc_Danaher")).toBe("Tmc_Danaher");
+  expect(projectLabel("tmp")).toBe("tmp");
+  expect(projectLabel(undefined)).toBeUndefined();
 });

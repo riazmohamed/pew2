@@ -103,6 +103,7 @@ import type { ComposerAnchor, ComposerSelector } from "./ui/Composer";
 import { shouldReplaceDraft } from "./draftSync";
 import { PreviewSheet } from "./ui/PreviewSheet";
 import { ToolSheet } from "./ui/ToolSheet";
+import { lastSpoken, sheetTools } from "./toolRows";
 import { setDesktopLanHosts } from "./ui/links";
 import { readSessionCache, writeSessionCache } from "./sessionCacheFile";
 import { projectPillAction } from "./newChatEntry";
@@ -485,6 +486,9 @@ export function Pew2({
   } = useAttachments(devSheet, daemon.captureComputer);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  // Which tool line the sheet was opened from. Undefined is the current turn,
+  // as opened from the working strip or the receipt.
+  const [toolRowKey, setToolRowKey] = useState<string | undefined>(undefined);
   // The new-chat sheet opened at its folder browser (the drawer's "Another
   // folder…" tab) rather than its project cards.
   const [newChatBrowse, setNewChatBrowse] = useState(false);
@@ -495,9 +499,27 @@ export function Pew2({
   const closePreview = useCallback(() => setPreviewOpen(false), []);
   const openTools = useCallback(() => {
     Keyboard.dismiss();
+    setToolRowKey(undefined);
+    setToolsOpen(true);
+  }, []);
+  // Stable: the transcript's cells memo on it.
+  const openToolRow = useCallback((key: string) => {
+    Keyboard.dismiss();
+    setToolRowKey(key);
     setToolsOpen(true);
   }, []);
   const closeTools = useCallback(() => setToolsOpen(false), []);
+  // Live while the turn runs, then the receipt's copy: the activity resets to
+  // idle the moment a turn ends, and the sheet must not go blank. A tool line
+  // shows its own run, read from the transcript so it keeps up while open, and
+  // with the full output wherever the current turn still has it.
+  const sheetRuns = useMemo(() => {
+    const current =
+      daemon.activity.tools.length > 0 ? daemon.activity.tools : (daemon.receipt?.runs ?? []);
+    if (toolRowKey === undefined) return current;
+    const row = daemon.turns.find((turn) => (turn.key ?? turn.id) === toolRowKey);
+    return row?.tools ? sheetTools(row.tools, daemon.receipt?.runs, daemon.activity.tools) : [];
+  }, [toolRowKey, daemon.turns, daemon.activity.tools, daemon.receipt]);
   const lanHosts = daemon.preview?.lanHosts;
   useEffect(() => setDesktopLanHosts(lanHosts ?? []), [lanHosts]);
   // `EXPO_PUBLIC_DEV_OPEN_DRAWER=1` (development only) starts with the drawer
@@ -733,7 +755,9 @@ export function Pew2({
   // tools. `currentTool` is silent while the agent speaks and speaks again on
   // the next tool call, so this reads the same rule the line itself uses rather
   // than a second opinion about who is talking.
-  const newest = daemon.turns[daemon.turns.length - 1];
+  // The newest thing said: a tool line under the reply is not a change of
+  // speaker, and `running` below already speaks for the tools.
+  const newest = lastSpoken(daemon.turns);
   const answering = newest?.role === "agent" && newest.text.trim().length > 0;
   const running = currentTool(daemon.activity) !== undefined;
   // The plan and the steps streaming above the composer (`workProgress`).
@@ -1643,6 +1667,8 @@ export function Pew2({
                       onOpenThought={openThought}
                       onRetry={retrySend}
                       onOpenTools={openTools}
+                      onOpenToolRow={openToolRow}
+                      busy={daemon.busy}
                     />
                   ) : daemon.loadingSession ? null : onHome ? (
                     <HomeDashboard
@@ -1940,17 +1966,7 @@ export function Pew2({
                   onClose={closeAttach}
                 />
 
-                {/* Live while the turn runs, then the receipt's copy: the activity resets
-          to idle the moment a turn ends, and the sheet must not go blank. */}
-                <ToolSheet
-                  visible={toolsOpen}
-                  tools={
-                    daemon.activity.tools.length > 0
-                      ? daemon.activity.tools
-                      : (daemon.receipt?.runs ?? [])
-                  }
-                  onClose={closeTools}
-                />
+                <ToolSheet visible={toolsOpen} tools={sheetRuns} onClose={closeTools} />
                 <PreviewSheet
                   visible={previewOpen}
                   lanHosts={daemon.preview?.lanHosts ?? []}

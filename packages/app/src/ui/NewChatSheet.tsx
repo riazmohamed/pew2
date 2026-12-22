@@ -43,7 +43,7 @@ import { theme } from "../theme";
 import { Dissolve } from "./motion/Dissolve";
 import { PressScale } from "./stage/PressScale";
 import { StageButton } from "./stage/StageButton";
-import { Led } from "./stage/Led";
+import { Label } from "./stage/Label";
 import { dashedOutline } from "./stage/DashedRule";
 import { useAgentColor } from "./stage/agentColor";
 import { withAlpha } from "../motion";
@@ -542,11 +542,7 @@ function ProjectCard({
         <Text style={styles.cardTitle} numberOfLines={1}>
           {project.name}
         </Text>
-        {meta.length > 0 && (
-          <Led tone={selected ? "agent" : "dim"} size={theme.stage.ledSize}>
-            {meta.join(" · ")}
-          </Led>
-        )}
+        {meta.length > 0 && <Label tone={selected ? "agent" : "dim"}>{meta.join(" · ")}</Label>}
       </PressScale>
     </Dissolve>
   );

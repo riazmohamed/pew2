@@ -109,3 +109,11 @@ test("a session started from the phone is named by the folder the daemon stamped
 
   expect(formatHistoryMetadata(session)).toBe("2 messages · pew2");
 });
+test("tool lines are not counted as messages", () => {
+  const withTools: Session = {
+    ...row,
+    turns: [...row.turns, { id: "a:2", role: "tools", text: "", tools: [] }],
+  };
+  expect(formatHistoryMetadata(withTools)).toBe("1 message");
+  expect(projectDrawerRows([], [withTools])[0]!.messageCount).toBe(1);
+});

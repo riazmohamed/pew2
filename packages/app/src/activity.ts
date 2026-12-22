@@ -146,6 +146,79 @@ function readStatus(value: unknown): ToolStatus | undefined {
     : undefined;
 }
 
+/**
+ * One `tool_call` / `tool_call_update`, read once.
+ *
+ * "All fields except toolCallId are optional in updates", so an absent field
+ * means unchanged, never cleared: every field but the id is optional here too.
+ * Shared by the live activity fold below and the transcript's tool rows
+ * (`toolRows.ts`), so both read a tool the same way.
+ */
+export interface ToolPatch {
+  id: string;
+  title?: string;
+  kind?: ToolKind;
+  status?: ToolStatus;
+  locations?: string[];
+  content?: ToolContent[];
+}
+
+export function readToolPatch(payload: unknown): ToolPatch | undefined {
+  const update = asRecord(asRecord(payload)?.update);
+  const kind = update?.sessionUpdate;
+  if (!update || (kind !== "tool_call" && kind !== "tool_call_update")) return undefined;
+  if (typeof update.toolCallId !== "string") return undefined;
+  const title = typeof update.title === "string" ? update.title.trim() : "";
+  return {
+    id: update.toolCallId,
+    title: title || undefined,
+    kind: update.kind === undefined ? undefined : readKind(update.kind),
+    status: readStatus(update.status),
+    locations: readLocations(update.locations),
+    content: readToolContent(update.content),
+  };
+}
+
+/**
+ * A tool this client has not seen before.
+ *
+ * Only `tool_call` carries a title; an update for a tool this client never saw
+ * (a reconnect mid-turn) still counts as work, so it is kept with whatever it
+ * has rather than dropped.
+ */
+export function newToolRun(patch: ToolPatch): ToolRun {
+  return {
+    id: patch.id,
+    title: patch.title ?? "",
+    kind: patch.kind ?? "other",
+    status: patch.status ?? "pending",
+    locations: patch.locations,
+    content: patch.content,
+  };
+}
+
+/** The tool with an update applied, or the same object when nothing changed. */
+export function patchToolRun(previous: ToolRun, patch: ToolPatch): ToolRun {
+  const next: ToolRun = {
+    ...previous,
+    title: patch.title ?? previous.title,
+    kind: patch.kind ?? previous.kind,
+    status: patch.status ?? previous.status,
+    locations: patch.locations ?? previous.locations,
+    // Present means "this is the output now", replacing rather than appending:
+    // the spec's updates restate the field, and agents that stream a command's
+    // output send the whole of it each time.
+    content: patch.content ?? previous.content,
+  };
+  return next.title === previous.title &&
+    next.kind === previous.kind &&
+    next.status === previous.status &&
+    next.locations === previous.locations &&
+    next.content === previous.content
+    ? previous
+    : next;
+}
+
 /** A turn is starting: the clock starts here, on the device that will show it. */
 export function beginActivity(now: number): Activity {
   return { startedAt: now, tools: [], speaking: false };
@@ -196,57 +269,23 @@ export function foldActivity(state: Activity, payload: unknown, now: number): Ac
     return { ...state, speaking: next, tokens: tokens ?? state.tokens };
   }
 
-  const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
-  if (!id) return state;
+  const patch = readToolPatch(payload);
+  if (!patch) return state;
 
   // A tool can arrive before the prompt echo does, so the clock is started here
   // too rather than assuming `beginActivity` already ran.
   const startedAt = state.startedAt ?? now;
-  const at = state.tools.findIndex((tool) => tool.id === id);
+  const at = state.tools.findIndex((tool) => tool.id === patch.id);
 
   if (at < 0) {
-    // Only `tool_call` carries a title; an update for a tool this client never
-    // saw (a reconnect mid-turn) still counts as work, so it is kept with
-    // whatever it has rather than dropped.
-    const tool: ToolRun = {
-      id,
-      title: typeof update.title === "string" ? update.title.trim() : "",
-      kind: readKind(update.kind),
-      status: readStatus(update.status) ?? "pending",
-      locations: readLocations(update.locations),
-      content: readToolContent(update.content),
-    };
     // A new tool is new work, so the agent is no longer merely talking: the
     // line comes back, naming this one.
-    return { ...state, startedAt, speaking: false, tools: [...state.tools, tool] };
+    return { ...state, startedAt, speaking: false, tools: [...state.tools, newToolRun(patch)] };
   }
 
-  // "All fields except toolCallId are optional in updates" — so an absent field
-  // means unchanged, never cleared.
   const previous = state.tools[at]!;
-  const next: ToolRun = {
-    ...previous,
-    title:
-      typeof update.title === "string" && update.title.trim()
-        ? update.title.trim()
-        : previous.title,
-    kind: update.kind === undefined ? previous.kind : readKind(update.kind),
-    status: readStatus(update.status) ?? previous.status,
-    locations: readLocations(update.locations) ?? previous.locations,
-    // Present means "this is the output now", replacing rather than appending:
-    // the spec's updates restate the field, and agents that stream a command's
-    // output send the whole of it each time.
-    content: readToolContent(update.content) ?? previous.content,
-  };
-  if (
-    next.title === previous.title &&
-    next.kind === previous.kind &&
-    next.status === previous.status &&
-    next.locations === previous.locations &&
-    next.content === previous.content
-  ) {
-    return state;
-  }
+  const next = patchToolRun(previous, patch);
+  if (next === previous) return state;
 
   const tools = [...state.tools];
   tools[at] = next;

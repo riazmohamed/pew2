@@ -31,6 +31,7 @@ import { agentSound } from "../soundsPolicy";
 import { HistorySkeleton } from "./Skeleton";
 import { orderProvidersByRecency } from "../providerRecency";
 import type { DrawerRow } from "../historyMetadata";
+import { folderName, projectLabel } from "../projectFolder";
 import { recentSessionsForProvider } from "../sessionHistory";
 import {
   CHAT_GROUPS,
@@ -193,6 +194,8 @@ interface SessionRowProps {
   session: Pick<DrawerRow, "id" | "title" | "busy" | "unread"> & Partial<DrawerRow>;
   /** Spoken detail when the row is not a chat (a goal's status · when). */
   meta?: string;
+  /** Shown under the title: only where the list mixes projects. */
+  showProject?: boolean;
   onLongPress?: (id: string) => void;
   index: number;
   active: boolean;
@@ -280,6 +283,7 @@ const SessionRow = memo(function SessionRow({
   paused,
   onOpen,
   meta,
+  showProject,
   onLongPress,
   cascadeAt,
   live,
@@ -292,6 +296,7 @@ const SessionRow = memo(function SessionRow({
   const agent = useAgentColor();
   const mark = rowMark(session);
   const when = shortWhen(session.startedAt);
+  const project = showProject ? projectLabel(folderName(session.cwd) ?? session.folder) : undefined;
   const status =
     mark === "live"
       ? "Working"
@@ -310,7 +315,12 @@ const SessionRow = memo(function SessionRow({
       {index > 0 && <DashedRule />}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[session.title, status, meta ?? (when ? `${when} ago` : undefined)]
+        accessibilityLabel={[
+          session.title,
+          project,
+          status,
+          meta ?? (when ? `${when} ago` : undefined),
+        ]
           .filter(Boolean)
           .join(", ")}
         accessibilityState={{ selected: active }}
@@ -328,9 +338,16 @@ const SessionRow = memo(function SessionRow({
         {/* The title starts on the column's rail, under "Latest chats"; the
             status marker sits at the right edge beside the time, so a marked
             row never indents. */}
-        <Text style={[styles.rowTitle, active && { color: agent }]} numberOfLines={1}>
-          {session.title}
-        </Text>
+        <View style={styles.rowText}>
+          <Text style={[styles.rowTitleText, active && { color: agent }]} numberOfLines={1}>
+            {session.title}
+          </Text>
+          {project ? (
+            <Text style={styles.rowProject} numberOfLines={1}>
+              {project}
+            </Text>
+          ) : null}
+        </View>
         {mark ? (
           <View style={styles.statusCol}>
             <Pixel kind={mark} paused={paused} />
@@ -842,6 +859,7 @@ function SidebarView({
                     session={session}
                     index={index}
                     active={session.id === activeSessionId}
+                    showProject={!selectedProject}
                     reduceMotion={reduceMotion}
                     paused={rowsStill}
                     cascadeAt={cascadeAt}
@@ -880,6 +898,7 @@ function SidebarView({
                                   session={session}
                                   index={index}
                                   active={session.id === activeSessionId}
+                                  showProject
                                   reduceMotion
                                   paused={rowsStill}
                                   cascadeAt={0}
@@ -1020,12 +1039,13 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.sm,
   },
   statusCol: { width: STATUS_COL, alignItems: "center", justifyContent: "center" },
-  rowTitle: {
-    flex: 1,
+  rowText: { flex: 1, minWidth: 0 },
+  rowTitleText: {
     color: theme.color.text,
     fontSize: theme.font.body,
     lineHeight: theme.line.body,
   },
+  rowProject: { color: theme.color.textDim, fontSize: theme.font.small, lineHeight: 18 },
   rowWhen: { color: theme.color.textDim, fontSize: theme.font.tiny },
   // After the time, quiet: housekeeping must never compete with the title.
   closeAgent: {

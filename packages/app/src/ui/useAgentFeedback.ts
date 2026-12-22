@@ -6,6 +6,7 @@ import { Keyboard } from "react-native";
 import type { PermissionRequest, Turn } from "../useDaemon";
 import { haptics } from "./haptics";
 import { turnFinished, type TurnFrame } from "../turnFinished";
+import { lastSpoken } from "../toolRows";
 
 export function useAgentFeedback(
   busy: boolean,
@@ -36,7 +37,7 @@ export function useAgentFeedback(
     if (!finished) return;
     // A turn that ended in an error already pulsed as a failure below; a success
     // buzz on top of it would contradict what the screen says.
-    const last = turns[turns.length - 1];
+    const last = lastSpoken(turns);
     if (last?.role !== "system") {
       haptics.finished("done");
     }
@@ -57,7 +58,9 @@ export function useAgentFeedback(
   // promoted in place rather than appended, which leaves the id unchanged.
   const lastTurnKey = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const last = turns[turns.length - 1];
+    // The last thing said, not the last row: a tool line arriving under an
+    // error would otherwise read as a change and then hide the failure.
+    const last = lastSpoken(turns);
     const key = last && `${last.id}:${last.role}`;
     const changed = key !== undefined && key !== lastTurnKey.current;
     // Seed on first render so an error already on screen from a replayed

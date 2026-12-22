@@ -24,6 +24,7 @@ import {
 import { theme } from "../theme";
 import { text } from "../appStyles";
 import { lastActiveLabel } from "../ggState";
+import { projectLabel } from "../projectFolder";
 import { loadHomeCards, saveHomeCards } from "../preferences";
 import {
   homeLayoutCards,
@@ -53,6 +54,7 @@ import { useSystemReducedMotion } from "./accessibilityState";
 import { useCalmMotion } from "./calmMotion";
 import { Dissolve } from "./motion/Dissolve";
 import { useAppActive } from "./useAppActive";
+import { Label } from "./stage/Label";
 import { Led } from "./stage/Led";
 import { PressScale } from "./stage/PressScale";
 import { dashedOutline } from "./stage/DashedRule";
@@ -510,7 +512,7 @@ function Card({
 }) {
   const ink = pewInk(card.color);
   const needs = card.state === "waiting";
-  const where = card.project ?? card.agent ?? "";
+  const where = projectLabel(card.project) ?? card.agent ?? "";
   const when = needs
     ? "Needs you"
     : card.state === "working"
@@ -529,7 +531,7 @@ function Card({
       >
         <View style={styles.cardHead}>
           <View style={[styles.dot, { backgroundColor: needs ? theme.color.attention : ink }]} />
-          <Led
+          <Label
             tone={needs ? "attention" : card.state === "working" ? "agent" : "dim"}
             color={card.state === "working" ? ink : undefined}
             maxFontSizeMultiplier={FONT_SCALE}
@@ -537,14 +539,19 @@ function Card({
             numberOfLines={1}
           >
             {when}
-          </Led>
+          </Label>
         </View>
         <Text style={styles.cardTitle} numberOfLines={2} maxFontSizeMultiplier={FONT_SCALE}>
           {card.line ?? card.title}
         </Text>
-        <Led color={ink} unlit maxFontSizeMultiplier={FONT_SCALE} numberOfLines={1}>
+        {/* Plain type: the LED face cut a project name off at about 13 letters. */}
+        <Text
+          style={[styles.cardWhere, { color: ink }]}
+          maxFontSizeMultiplier={FONT_SCALE}
+          numberOfLines={1}
+        >
           {where}
-        </Led>
+        </Text>
       </PressScale>
     </Dissolve>
   );
@@ -576,6 +583,7 @@ const styles = StyleSheet.create({
   cardNeeds: { borderStyle: "solid", borderColor: theme.color.attention },
   cardHead: { flexDirection: "row", alignItems: "center", gap: theme.space(1.5) },
   cardTitle: { flex: 1, color: theme.color.text, fontSize: 13, lineHeight: 17 },
+  cardWhere: { fontSize: 12, lineHeight: 16 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   flex: { flex: 1, minWidth: 0 },
 });

@@ -110,3 +110,13 @@ describe("callLive", () => {
     expect(idle?.steps).toEqual([]);
   });
 });
+
+test("the read-back joins a reply split by a tool line and says nothing for the line", () => {
+  const exchange = lastExchange([
+    turn("user", "fix it"),
+    turn("agent", "Looking."),
+    { id: "t", role: "tools", text: "", tools: [] },
+    turn("agent", "Fixed."),
+  ]);
+  expect(exchange).toEqual({ prompt: "fix it", reply: "Looking.\n\nFixed." });
+});

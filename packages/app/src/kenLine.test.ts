@@ -45,3 +45,10 @@ test("latest saying and stripped transcript", () => {
   expect(stripped[1]).toBe(turns[1]);
   expect(stripped[2]).toBe(turns[2]);
 });
+
+test("a tool line under the reply does not hide Ken's line or lose its identity", () => {
+  const tools = { role: "tools", text: "" };
+  const turns = [{ role: "agent", text: "Done.\n\n[ken:proud] Shipped." }, tools];
+  expect(latestKenSaying(turns)).toEqual({ face: "proud", text: "Shipped." });
+  expect(withoutKenLines(turns)[1]).toBe(tools);
+});

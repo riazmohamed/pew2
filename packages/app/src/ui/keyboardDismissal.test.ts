@@ -47,8 +47,9 @@ test("tapping the transcript takes the keyboard down", () => {
   // tapping away from the composer onto the conversation stops blurring.
   const turn = source("Turn.tsx");
   expect(turn).toContain("onPress={Keyboard.dismiss}");
-  // The wrapper plus two controls: the thought row and the retry button.
-  expect(turn.match(/<Pressable/g) ?? []).toHaveLength(3);
+  // The wrapper plus three controls: the thought row, the tool line and the
+  // retry button.
+  expect(turn.match(/<Pressable/g) ?? []).toHaveLength(4);
   expect(turn).toContain("Show thought process");
   expect(turn).toContain("Send this message again");
 });

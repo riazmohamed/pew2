@@ -67,3 +67,12 @@ test("an already-red error is matched rather than repeated", () => {
 
   expect(findDuplicateError(turns, "The agent hit an internal error.")).toBe(1);
 });
+
+test("a tool line between the streamed error and its rejection is stepped over", () => {
+  const turns = [
+    turn("user", "Hi there"),
+    turn("agent", "You've hit your session limit for today"),
+    { role: "tools" as const, text: "" },
+  ];
+  expect(findDuplicateError(turns, "You've hit your session limit for today")).toBe(1);
+});

@@ -1,4 +1,5 @@
 import { folderName } from "./projectFolder";
+import { messageRows } from "./toolRows";
 import type { Session } from "./useDaemon";
 
 /** Text rendered below a conversation title in the history drawer. */
@@ -10,7 +11,10 @@ export function formatHistoryMetadata(
   const project = folderName(session.cwd) ?? session.folder;
   // A loaded transcript is freshest. Before opening, use the count supplied by
   // the daemon's session-list probe.
-  const messageCount = session.turns?.length ? session.turns.length : session.messageCount;
+  // Tool lines are rows of the transcript but not messages, so they are left
+  // out: the count must not jump when a chat is opened.
+  const loaded = session.turns ? messageRows(session.turns) : 0;
+  const messageCount = loaded ? loaded : session.messageCount;
   const count =
     messageCount === undefined
       ? undefined
@@ -49,7 +53,7 @@ export function projectDrawerRows(
       startedAt: session.startedAt,
       cwd: session.cwd,
       folder: session.folder,
-      messageCount: session.turns.length || session.messageCount,
+      messageCount: messageRows(session.turns) || session.messageCount,
       busy: session.busy === true,
       unread: session.unread === true,
       permission: session.permission,

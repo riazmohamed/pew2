@@ -548,3 +548,106 @@ test("an event for a conversation the drawer does not hold changes nothing", () 
     foldBackgroundEvent(before, "s1", "s1:0", { update: { sessionUpdate: "tool_call" } }),
   ).toBe(before);
 });
+
+// Tool lines: the same events must leave the same rows whichever fold sees them.
+const rowCall = (seq: number, id: string, sessionId = "s1") => ({
+  sessionId,
+  seq,
+  payload: {
+    update: {
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      title: `bash(${id})`,
+      kind: "execute",
+      status: "in_progress",
+    },
+  },
+});
+const rowDone = (seq: number, id: string, status = "completed", sessionId = "s1") => ({
+  sessionId,
+  seq,
+  payload: { update: { sessionUpdate: "tool_call_update", toolCallId: id, status } },
+});
+
+test("a replayed chat keeps its tool work as one line between the two replies", () => {
+  const next = foldSessionEvents(state([], [sessionStub]), [
+    user(0, "fix it"),
+    agent(1, "Looking."),
+    rowCall(2, "a"),
+    rowDone(3, "a"),
+    rowCall(4, "b"),
+    rowDone(5, "b", "failed"),
+    agent(6, "Done."),
+  ]);
+  expect(next.turns.map((turn) => turn.role)).toEqual(["user", "agent", "tools", "agent"]);
+  expect(next.turns[2]!.tools!.map((tool) => tool.status)).toEqual(["completed", "failed"]);
+  // History, not work in progress: replay still leaves the working flag alone.
+  expect(next.busy).toBe(true);
+  expect(next.sessions[0]!.turns).toBe(next.turns);
+});
+
+test("a replay ending on a tool call still mirrors it into the drawer row", () => {
+  const next = foldSessionEvents(state([], [sessionStub]), [rowCall(0, "a")]);
+  expect(next.sessions[0]!.turns.map((turn) => turn.role)).toEqual(["tools"]);
+  expect(next.sessions[0]!.title).toBe("New conversation");
+});
+
+test("a background chat gets the same tool line, and a tool alone does not mark it working", () => {
+  const events = [
+    s2User(0, "fix it"),
+    s2Agent(1, "Looking."),
+    rowCall(2, "a", "s2"),
+    rowDone(3, "a", "completed", "s2"),
+    s2Agent(4, "Done."),
+  ];
+  const other: Session = { ...sessionStub, id: "s2" };
+  let background = state([], [other]);
+  for (const event of events) {
+    background = foldBackgroundEvent(background, "s2", `s2:${event.seq}`, event.payload);
+  }
+  const replayed = foldSessionEvents(state([], [other]), events);
+  expect(background.sessions[0]!.turns).toEqual(replayed.turns);
+
+  const idle = state([], [{ ...other, busy: false }]);
+  const tooled = foldBackgroundEvent(idle, "s2", "s2:0", rowCall(0, "a", "s2").payload);
+  expect(tooled.sessions[0]!.busy).toBe(false);
+  // The same update again changes nothing, so nothing is re-rendered.
+  expect(foldBackgroundEvent(tooled, "s2", "s2:1", rowCall(1, "a", "s2").payload)).toBe(tooled);
+});
+
+test("a catch-up updates the tool line already on screen instead of adding one", () => {
+  const before = foldSessionEvents(state([], [sessionStub]), [user(0, "go"), rowCall(1, "a")]);
+  const after = foldCatchUp(
+    { ...before, activity: IDLE_ACTIVITY, loadingSession: false },
+    "s1",
+    [rowDone(2, "a"), agent(3, "Done.")],
+    false,
+    1000,
+  );
+  expect(after.turns.map((turn) => turn.role)).toEqual(["user", "tools", "agent"]);
+  expect(after.turns[1]!.tools![0]!.status).toBe("completed");
+});
+
+test("a replayed chat is cut to the same row cap as a live one, tool lines included", () => {
+  // Each round is three rows: the prompt, its tool line and the reply.
+  const events = [];
+  for (let n = 0; n < 200; n += 1) {
+    const seq = n * 4;
+    events.push(user(seq, `ask ${n}`), rowCall(seq + 1, `t${n}`), rowDone(seq + 2, `t${n}`));
+    events.push(agent(seq + 3, `answer ${n}`));
+  }
+  const next = foldSessionEvents(state([], [sessionStub]), events);
+
+  expect(next.turns.length).toBe(400);
+  expect(next.turns.at(-1)?.text).toBe("answer 199");
+  expect(next.turns.some((turn) => turn.text === "ask 0")).toBe(false);
+  // The drawer's copy is the same array, not a second uncapped one.
+  expect(next.sessions[0]?.turns).toBe(next.turns);
+});
+
+test("a short replay keeps every row and shares it with the drawer", () => {
+  const next = foldSessionEvents(state([], [sessionStub]), [user(0, "hi"), agent(1, "hello")]);
+
+  expect(next.turns.map((turn) => turn.text)).toEqual(["hi", "hello"]);
+  expect(next.sessions[0]?.turns).toBe(next.turns);
+});

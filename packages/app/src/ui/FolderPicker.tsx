@@ -16,6 +16,7 @@ import Reanimated, {
   withSpring,
 } from "react-native-reanimated";
 import { useReducedMotion } from "./useReducedMotion";
+import { Label } from "./stage/Label";
 import { Led } from "./stage/Led";
 import { StageButton } from "./stage/StageButton";
 import { dashedOutline } from "./stage/DashedRule";
@@ -210,13 +211,13 @@ function FolderPickerView({
                 </Pressable>
               ) : null}
               <View style={styles.where}>
-                <Led tone="dim">
+                <Label tone="dim" size={13}>
                   {here
                     ? lastSegment(here)
                     : mode === "files"
                       ? "Open a folder for files"
                       : "Suggested"}
-                </Led>
+                </Label>
               </View>
               {here && !chosen.includes(here) && mode === "folders" ? (
                 <Pressable

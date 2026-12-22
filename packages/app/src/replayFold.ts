@@ -9,12 +9,13 @@
  *
  * Pure and React-free so the fold is directly testable.
  */
-import { foldActivity, IDLE_ACTIVITY, type Activity } from "./activity";
+import { foldActivity, IDLE_ACTIVITY, readToolPatch, type Activity } from "./activity";
 import { isEmptyChunk, readChunk, readPlan, type Chunk, type PlanEntry } from "./chunks";
 import { joinChunks } from "./chunkJoin";
 import { readUsage, type ContextUsage } from "./contextUsage";
 import { dedupeImages } from "./images";
 import { pendingPermission, readPermissionRequest } from "./permissions";
+import { applyToolPatch, openRow } from "./toolRows";
 import type { PermissionRequest, Session, Turn } from "./useDaemon";
 
 /** True for a user turn rendered before the daemon echoed it back. */
@@ -91,9 +92,38 @@ export function applyChunk(turns: Turn[], key: string, chunk: Chunk): void {
   ) {
     // Coalesce consecutive chunks of the same role into one bubble.
     turns[turns.length - 1] = mergeChunk(last, chunk);
+  } else if (chunk.role === "thought" && openRow(turns, "thought") >= 0) {
+    // More reasoning after a tool: it joins the Thought row this stretch
+    // already has, above the tool line, rather than starting a second one.
+    const at = openRow(turns, "thought");
+    turns[at] = mergeChunk(turns[at]!, chunk);
   } else {
     turns.push(turnFromChunk(key, chunk));
   }
+}
+
+/**
+ * Apply one event's payload to a working copy of a transcript.
+ *
+ * A tool call first, then whatever it carried as a chunk: an image generation
+ * tool's picture is the answer, and it lands under the line for the tool that
+ * made it. Everything that turns an event into rows goes through here, so a
+ * tool line cannot exist on one path and be missing from another.
+ *
+ * @returns the chunk that was applied, and whether any row changed.
+ */
+export function applyEvent(
+  turns: Turn[],
+  key: string,
+  payload: unknown,
+): { chunk?: Chunk; changed: boolean } {
+  const patch = readToolPatch(payload);
+  const tooled = patch ? applyToolPatch(turns, key, patch) : false;
+  const chunk = readChunk(payload);
+  if (!chunk || isEmptyChunk(chunk)) return { changed: tooled };
+  // A tool's row took this event's key, so its picture needs one of its own.
+  applyChunk(turns, patch ? `${key}:image` : key, chunk);
+  return { chunk, changed: true };
 }
 
 /** A session's title once its first user message has arrived. */
@@ -271,23 +301,29 @@ export function foldBackgroundEvent<S extends { sessions: Session[] }>(
   if (!sessionId) return prev;
   const permission = readPermissionRequest(payload);
   if (permission) return recordPermission(prev, sessionId, permission);
-  const chunk = readChunk(payload);
-  if (!chunk || isEmptyChunk(chunk)) return prev;
+  // Cheap refusal before the transcript is copied: most events are neither.
+  const empty = isEmptyChunk(readChunk(payload));
+  if (empty && !readToolPatch(payload)) return prev;
   const at = prev.sessions.findIndex((session) => session.id === sessionId);
   if (at < 0) return prev;
 
   const session = prev.sessions[at]!;
   const turns = [...session.turns];
-  applyChunk(turns, key, chunk);
+  const { chunk, changed } = applyEvent(turns, key, payload);
+  if (!changed) return prev;
   const sessions = [...prev.sessions];
   sessions[at] = {
     ...session,
     turns: capTurns(turns),
-    title: titledBy(session, chunk),
+    title: chunk ? titledBy(session, chunk) : session.title,
     // A system chunk is a failure notice, not work in progress — the same rule
     // the visible path applies, so the drawer dot and the spinner agree.
-    // Ken's verdicts say nothing about whether the agent is working.
-    busy: chunk.role === "ken" || chunk.role === "note" ? session.busy : chunk.role !== "system",
+    // Ken's verdicts say nothing about whether the agent is working, and a
+    // tool call alone leaves the flag as it was, as it did before tool lines.
+    busy:
+      !chunk || chunk.role === "ken" || chunk.role === "note"
+        ? session.busy
+        : chunk.role !== "system",
   };
   return { ...prev, sessions };
 }
@@ -373,22 +409,28 @@ export function foldSessionEvents<S extends FoldState>(prev: S, events: readonly
       plan = replayedPlan;
       continue;
     }
-    const chunk = readChunk(payload);
-    if (!chunk || isEmptyChunk(chunk)) continue;
-
-    applyChunk(turns, `${message.sessionId}:${message.seq}`, chunk);
+    const { chunk, changed } = applyEvent(turns, `${message.sessionId}:${message.seq}`, payload);
+    if (!changed) continue;
 
     // Mirror into history so the sidebar can reopen this later, and title the
     // session from its first user message.
     const entry = message.sessionId ? byId.get(message.sessionId) : undefined;
-    if (entry) byId.set(entry.id, { ...entry, turns, title: titledBy(entry, chunk) });
+    if (entry) {
+      byId.set(entry.id, { ...entry, turns, title: chunk ? titledBy(entry, chunk) : entry.title });
+    }
   }
 
+  // Capped once for the batch, like every other path into a transcript. A
+  // replay was the one way in that was not, and tool lines add rows to it.
+  const capped = capTurns(turns);
   return {
     ...prev,
-    turns,
+    turns: capped,
     usage,
     plan,
-    sessions: prev.sessions.map((session) => byId.get(session.id) ?? session),
+    sessions: prev.sessions.map((session) => {
+      const entry = byId.get(session.id) ?? session;
+      return entry.turns === turns && capped !== turns ? { ...entry, turns: capped } : entry;
+    }),
   };
 }

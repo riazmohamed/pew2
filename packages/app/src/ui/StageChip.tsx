@@ -1,4 +1,4 @@
-/** The Stage LED pill: dashed at rest, solid in the agent colour when lit.
+/** The Stage pill: dashed at rest, solid in the agent colour when lit.
  * One shape for the context row above the composer and the selectors in it.
  */
 import { memo, type ReactNode } from "react";
@@ -6,7 +6,8 @@ import { StyleSheet, View, type AccessibilityRole, type AccessibilityState } fro
 import { theme } from "../theme";
 import { withAlpha } from "../motion";
 import { dashedOutline } from "./stage/DashedRule";
-import { Led, type LedTone } from "./stage/Led";
+import { Label } from "./stage/Label";
+import type { LedTone } from "./stage/Led";
 import { PressScale } from "./stage/PressScale";
 import { useAgentColor } from "./stage/agentColor";
 import type { Feel } from "./haptics";
@@ -16,7 +17,7 @@ export const STAGE_CHIP_HEIGHT = 32;
 
 export interface StageChipProps {
   label: string;
-  /** Solid outline in the agent colour (or `attention` amber) and a glowing label. */
+  /** Solid outline and label in the agent colour (or `attention` amber). */
   lit?: boolean;
   /** Tighter padding, for a short value (a number) in a crowded row. */
   compact?: boolean;
@@ -51,13 +52,12 @@ function StageChipView({
   const body = (
     <>
       {leading}
-      <Led
+      <Label
         tone={ledTone}
-        unlit={!lit}
         style={maxLabelWidth ? { maxWidth: maxLabelWidth, flexShrink: 1 } : undefined}
       >
         {label}
-      </Led>
+      </Label>
       {trailing}
     </>
   );

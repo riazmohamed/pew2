@@ -24,13 +24,17 @@ export type RetryTarget = {
 };
 
 export function retryTarget(turns: Turn[]): RetryTarget | undefined {
-  const last = turns[turns.length - 1];
+  // The failure is the last thing said. A tool line under it (a tool that
+  // reported in after the turn was rejected) does not make it history.
+  let tail = turns.length - 1;
+  while (tail >= 0 && turns[tail]!.role === "tools") tail -= 1;
+  const last = turns[tail];
   if (last?.role !== "system") return undefined;
 
   // Walk back to the prompt this failure belongs to, stepping over the agent's
   // own partial reply and its reasoning — an agent that streams half an answer
   // and then rejects the turn leaves both between the two.
-  for (let index = turns.length - 2; index >= 0; index -= 1) {
+  for (let index = tail - 1; index >= 0; index -= 1) {
     const turn = turns[index]!;
     // A second system line above this one means the earlier failure has already
     // had its turn at being retried; stop rather than reach past it.

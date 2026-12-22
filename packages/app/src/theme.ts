@@ -35,6 +35,8 @@ export const theme = {
     /** Pressed feedback for any surface. */
     surfacePressed: "#24262c",
     border: "#2a2c33",
+    /** Inline code: a faint lift on any surface, so a line full of names stays text. */
+    codeTint: "rgba(255,255,255,0.06)",
 
     text: "#f2f3f7",
     textDim: "#9a9ba5",

@@ -537,7 +537,9 @@ export async function loadGgCoderDisplayHistory(
     }
     carried = [];
     updates.push(...markers);
-    updates.push(...messageDisplayUpdates(message, { assetDirs }));
+    // Titles and outcomes only: a reopened chat shows what the agent did
+    // between its replies, without a whole history's tool output on the wire.
+    updates.push(...messageDisplayUpdates(message, { assetDirs, tools: "titles" }));
   }
   updates.push(...carried, ...trailing);
   return updates;
@@ -578,8 +580,10 @@ function assetResolver(dirs: string[]): (data: string) => string | undefined {
  *
  * Shared by the history load above and the live mirror of a native OG Coder
  * window (`ggcoder-mirror.ts`), so a message reads the same either way.
- * `tools` adds ACP `tool_call` / `tool_call_update` frames for the live path,
- * where they drive the phone's activity line; history never sent them.
+ * `tools` adds ACP `tool_call` / `tool_call_update` frames. The live path
+ * sends them whole, where they drive the phone's activity line. History sends
+ * `"titles"`: each tool's title, kind and outcome, for the tool line the phone
+ * draws between two replies, and none of the input or output.
  */
 export function messageDisplayUpdates(
   message: {
@@ -588,7 +592,7 @@ export function messageDisplayUpdates(
     provenance?: { kind?: string; visibility?: "transcript" | "hidden" | "summary" };
   },
   options: {
-    tools?: boolean;
+    tools?: boolean | "titles";
     assetDirs?: string[];
     /**
      * Keep GG Coder's `[DONE:n]` plan-step markers in agent text. Only the
@@ -614,7 +618,10 @@ export function messageDisplayUpdates(
         if (block?.type === "tool_result" && typeof block.toolCallId === "string") {
           // The output too, as GG Coder's own ACP sends it, so the phone shows
           // what the step did, not just that it finished (29 Oct).
-          const output = clipToolOutput(messageText((block as { content?: unknown }).content));
+          const output =
+            options.tools === "titles"
+              ? ""
+              : clipToolOutput(messageText((block as { content?: unknown }).content));
           updates.push({
             sessionUpdate: "tool_call_update",
             toolCallId: block.toolCallId,
@@ -686,7 +693,7 @@ export function messageDisplayUpdates(
             name,
             kind: TOOL_KINDS[name] ?? "other",
             status: "in_progress",
-            rawInput: block.args,
+            ...(options.tools !== "titles" && { rawInput: block.args }),
           });
         }
       }

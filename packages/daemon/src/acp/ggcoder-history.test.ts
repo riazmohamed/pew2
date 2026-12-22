@@ -5,6 +5,7 @@ import path from "node:path";
 import type { AgentSession } from "./connect";
 import {
   assetDirFor,
+  encodeCwd,
   hydrateGgCoderMessageCounts,
   loadGgCoderDisplayHistory,
   messageDisplayUpdates,
@@ -352,4 +353,84 @@ test("messageLineage leaves a file only AgentSession wrote as it was", () => {
   expect(messageLineage(order, (id) => parents[id], "x2")).toEqual(["r", "x1", "x2"]);
   // No leaf and nothing linked (the terminal alone): the whole file.
   expect(messageLineage(["a", "b", "c"], () => null, undefined)).toEqual(["a", "b", "c"]);
+});
+
+test("a reopened chat gets each tool's title and outcome, and none of its input or output", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "pew2-gg-tools-"));
+  roots.push(root);
+  const cwd = "/work/tools";
+  const id = "dddddddd-1234-1234-1234-123456789abc";
+  const directory = path.join(root, encodeCwd(cwd));
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    path.join(directory, `s_${id.slice(0, 8)}.jsonl`),
+    [
+      { type: "session", id, cwd, leafId: "a2" },
+      {
+        type: "message",
+        id: "u1",
+        parentId: null,
+        message: { role: "user", content: "Run the tests" },
+      },
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Running them." },
+            { type: "tool_call", id: "t1", name: "bash", args: { command: "npm test" } },
+            { type: "tool_call", id: "t2", name: "read", args: { file_path: "src/a.ts" } },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "r1",
+        parentId: "a1",
+        message: {
+          role: "tool",
+          content: [
+            { type: "tool_result", toolCallId: "t1", content: "SECRET OUTPUT", isError: true },
+            { type: "tool_result", toolCallId: "t2", content: "file body" },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "a2",
+        parentId: "r1",
+        message: { role: "assistant", content: "One failed." },
+      },
+    ]
+      .map((entry) => JSON.stringify(entry))
+      .join("\n"),
+  );
+
+  const updates = await loadGgCoderDisplayHistory(id, cwd, root);
+  expect(updates).toEqual([
+    { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Run the tests" } },
+    { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Running them." } },
+    {
+      sessionUpdate: "tool_call",
+      toolCallId: "t1",
+      title: "bash(npm test)",
+      name: "bash",
+      kind: "execute",
+      status: "in_progress",
+    },
+    {
+      sessionUpdate: "tool_call",
+      toolCallId: "t2",
+      title: "read(src/a.ts)",
+      name: "read",
+      kind: "read",
+      status: "in_progress",
+    },
+    { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed" },
+    { sessionUpdate: "tool_call_update", toolCallId: "t2", status: "completed" },
+    { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "One failed." } },
+  ]);
+  expect(JSON.stringify(updates)).not.toContain("SECRET OUTPUT");
 });

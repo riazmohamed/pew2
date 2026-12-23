@@ -33,7 +33,7 @@ import {
   setOpenConversation,
   setWaitingBadge,
 } from "./ui/notifier";
-import type { Handoff } from "./handoff";
+import { settledTitle, type Handoff } from "./handoff";
 import { useTurnBanners } from "./ui/useTurnBanners";
 import { useAppActive } from "./ui/useAppActive";
 import { waitingCount } from "./notificationPolicy";
@@ -737,10 +737,13 @@ export function Pew2({
     !daemon.loadingSession &&
     daemon.sessionId === undefined &&
     !composing;
+  const rowTitle = daemonSessions.find(
+    (session) => session.id === (daemon.sessionId ?? threadKey),
+  )?.title;
   const sessionTitle =
-    daemon.restoreTarget?.title ??
+    settledTitle(daemon.restoreTarget?.title, rowTitle) ??
     (launching ? launchingGoal : undefined) ??
-    daemonSessions.find((session) => session.id === (daemon.sessionId ?? threadKey))?.title ??
+    rowTitle ??
     (onHome ? "Home" : "New conversation");
 
   // Where the reading area begins and ends: under the nav, and above the

@@ -4,6 +4,7 @@ import {
   handoffAlreadySeen,
   handoffFrom,
   handoffTarget,
+  settledTitle,
   type HandoffView,
 } from "./handoff";
 import type { Session } from "./daemonTypes";
@@ -193,5 +194,20 @@ describe("handoffAlreadySeen", () => {
     expect(handoffAlreadySeen(1_000_000, 1_000_000 + HANDOFF_SEEN_MS - 1)).toBe(true);
     // A second press at the laptop, a while on, is news again.
     expect(handoffAlreadySeen(1_000_000, 1_000_000 + HANDOFF_SEEN_MS)).toBe(false);
+  });
+});
+
+describe("settledTitle", () => {
+  it("lets a handed-over chat take the title its history gave it", () => {
+    // Reopened before it had a title; its first prompt has since titled the row.
+    expect(settledTitle("New conversation", "Run the tests")).toBe("Run the tests");
+    // Still loading: nothing better to show yet.
+    expect(settledTitle("New conversation", "New conversation")).toBe("New conversation");
+    expect(settledTitle("New conversation", undefined)).toBe("New conversation");
+  });
+
+  it("leaves every other reopen's title alone", () => {
+    expect(settledTitle("Fix the build", "Something else")).toBe("Fix the build");
+    expect(settledTitle(undefined, "Run the tests")).toBeUndefined();
   });
 });

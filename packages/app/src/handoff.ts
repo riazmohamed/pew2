@@ -118,6 +118,20 @@ export function handoffTarget(handoff: Handoff, view: HandoffView): RestoreTarge
   };
 }
 
+/**
+ * The title a reopen shows in the header: the one it was opened under, unless
+ * that is only the untitled word and the chat's history has since given its
+ * row a real one. A reopen's own title otherwise wins for good, which is right
+ * for a chat opened from the list and left a handed-over chat the phone had
+ * never listed reading "New conversation" above its own messages (23 Dec).
+ */
+export function settledTitle(
+  reopenedAs: string | undefined,
+  rowTitle: string | undefined,
+): string | undefined {
+  return reopenedAs === UNTITLED && rowTitle && rowTitle !== UNTITLED ? rowTitle : reopenedAs;
+}
+
 /** Whether a handoff banner arriving now repeats one this app has just acted on. */
 export function handoffAlreadySeen(
   seenAt: number | undefined,

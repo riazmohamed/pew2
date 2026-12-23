@@ -48,6 +48,7 @@ import { loadPairing, setRelay } from "../pairing.js";
 import { cmdPair } from "./pair.js";
 import { cmdAwake } from "./awake.js";
 import { cmdChat } from "./chat.js";
+import { cmdHandoff } from "./handoff.js";
 import {
   agentSections,
   bucketFor,
@@ -764,6 +765,7 @@ async function main() {
   if (group === "registry") return cmdRegistry(command, flags);
   if (group === "awake") return cmdAwake(command, flags);
   if (group === "chat") return cmdChat(argv.slice(1));
+  if (group === "handoff") return cmdHandoff(argv.slice(1));
 
   if (group !== "providers") {
     console.log(helpView().join("\n"));

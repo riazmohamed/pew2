@@ -56,6 +56,7 @@ export interface Notice {
 // Metro resolves this: `metro.config.js` maps the package's `.js`-suffixed TS
 // imports back, which is how `useDaemon.ts` imports the same package.
 import { endsTurn, noticeBody, noticeTitle, summarise, type NoticeKind } from "@pew2/protocol";
+import { handoffAlreadySeen } from "./handoff";
 
 // Re-exported because callers and tests reach for it here, alongside the rule
 // that uses it.
@@ -117,6 +118,11 @@ export interface ArrivingNotification {
   openSessionId?: string;
   /** When a local banner was last raised for this session. */
   announcedAt?: number;
+  /**
+   * A handoff banner only: when this app last acted on a handoff of the same
+   * chat (the `session.handoff` frame got here first and opened it).
+   */
+  handoffSeenAt?: number;
   now: number;
   windowMs: number;
 }
@@ -143,6 +149,13 @@ export interface ArrivingNotification {
  */
 export function duplicatePush(arriving: ArrivingNotification): boolean {
   if (arriving.local) return false;
+  // A handoff the app is awake for has already moved the screen to that chat:
+  // a banner saying "tap to carry on here" over the chat itself is noise.
+  // Judged before the session rules below, because a handoff may name no
+  // session at all, and the one it names is replaced when the chat reopens.
+  // Not seen (the socket was down when the frame went out): the banner is
+  // the only word of it, and shows.
+  if (arriving.kind === "handoff") return handoffAlreadySeen(arriving.handoffSeenAt, arriving.now);
   if (!arriving.sessionId) return false;
   if (arriving.sessionId === arriving.openSessionId) return true;
   // Only a turn ending has a local twin. An approval or a question raised

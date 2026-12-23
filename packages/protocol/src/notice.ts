@@ -79,13 +79,19 @@ export function noticeTitle(origin: NoticeOrigin): string {
  *   the tool's title.
  * - `question`: the agent asked something (GG Coder's ask_user); the text is
  *   the first question.
+ * - `handoff`: the conversation was sent to the phone from the laptop (the GG
+ *   Coder app's phone button, OG Coder's `/phone`); there is no text. Its
+ *   push names the conversation, so a tap opens a chat the phone never listed.
  *
- * The last two are the ones that matter most: nothing times a permission out,
+ * Approval and question are the ones that matter most: nothing times a permission out,
  * so an agent waiting on one is stopped until somebody answers. Travels in the
  * push payload as `kind` (absent = `finished`, which is what an older daemon
  * meant), so the app can tell a turn ending from an agent waiting.
  */
-export type NoticeKind = "finished" | "failed" | "approval" | "question";
+export type NoticeKind = "finished" | "failed" | "approval" | "question" | "handoff";
+
+/** What a handoff banner says. The chat's name is the title; this is the whole body. */
+export const HANDOFF_BODY = "Handed over from your laptop. Tap to carry on here.";
 
 /** Whether a banner announces a turn ending, as opposed to an agent waiting mid-turn. */
 export function endsTurn(kind: NoticeKind | undefined): boolean {
@@ -108,6 +114,8 @@ export function noticeBody(text: string | undefined, kind: NoticeKind = "finishe
       return line ? `Needs your OK to run: ${line}` : "Needs your OK to continue.";
     case "question":
       return line ? `Asks: ${line}` : "Has a question for you.";
+    case "handoff":
+      return HANDOFF_BODY;
     case "finished":
       return line ?? "Finished and waiting on you.";
   }

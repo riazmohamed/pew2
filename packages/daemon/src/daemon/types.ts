@@ -11,7 +11,7 @@ import type {
   ConfigOption,
 } from "../acp/connect.js";
 import type { SessionLog } from "../session/log.js";
-import type { NativeTyper } from "../native-desk.js";
+import type { NativeTyper, WatchTyper } from "../native-desk.js";
 import type { AppTyper } from "../app-desk.js";
 import type { GgCoderMirror } from "../acp/ggcoder-mirror.js";
 import { homedir as __homedir } from "node:os";
@@ -149,13 +149,18 @@ export interface NativeSession {
   /**
    * Which window: an iTerm session running OG Coder (absent: iTerm, as every
    * native window was before) or a GG Coder desktop app window (`app-desk.ts`).
+   * `watch` is a terminal pew2 did not open and cannot type into: an OG Coder
+   * that handed its chat to the phone mid-reply (`Daemon.handoff`). Its file
+   * is mirrored, read-only, for as long as `pid` lives.
    */
-  kind?: "iterm" | "app";
+  kind?: "iterm" | "app" | "watch";
+  /** The terminal process a `watch` mirror lasts as long as. */
+  pid?: number;
   /** The iTerm session typed into; "" for an app window. */
   itermSessionId: string;
   /** The app's own id for the window (`/phone/*` `sessionId`), for an app window. */
   appSessionId?: string;
-  typer: NativeTyper | AppTyper;
+  typer: NativeTyper | AppTyper | WatchTyper;
   mirror: GgCoderMirror;
   /**
    * The selectors the conversation had under ACP, kept so the phone's model

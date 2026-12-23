@@ -27,7 +27,13 @@ import { restorePresentation } from "./restoreState";
 import { currentTool } from "./activity";
 import { workProgress } from "./workProgress";
 import { dockHeightFor, recordDockHeight, type DockHeights } from "./dockHeight";
-import { clearConversationNotices, setOpenConversation, setWaitingBadge } from "./ui/notifier";
+import {
+  clearConversationNotices,
+  noteHandoffSeen,
+  setOpenConversation,
+  setWaitingBadge,
+} from "./ui/notifier";
+import type { Handoff } from "./handoff";
 import { useTurnBanners } from "./ui/useTurnBanners";
 import { useAppActive } from "./ui/useAppActive";
 import { waitingCount } from "./notificationPolicy";
@@ -137,6 +143,9 @@ export function Pew2({
   // useVoice needs the daemon's `post`, and the daemon needs voice's frame
   // listener; a ref breaks the cycle without re-creating either.
   const voiceFrame = useRef<(message: unknown) => void>(() => {});
+  // A chat handed over from the laptop, held until the effect below opens it:
+  // told by the daemon's frame while connected, or by a tapped banner.
+  const [handoff, setHandoff] = useState<Handoff | undefined>(undefined);
 
   // The relay identifies devices by this, and it must match the id baked into
   // the stored pairing URL or the two look like different clients.
@@ -155,6 +164,11 @@ export function Pew2({
     restoreSessions: readSessionCache,
     persistSessions: writeSessionCache,
     onFrame: (message) => voiceFrame.current(message),
+    onHandoff: (handedOver) => {
+      // The banner that follows the frame would only repeat it.
+      noteHandoffSeen(handedOver.agentSessionId);
+      setHandoff(handedOver);
+    },
   });
   // Every touch sound loaded up front, and each agent's voice once the agents
   // are known: a first tap must never wait on a file.
@@ -404,6 +418,7 @@ export function Pew2({
   const {
     answer: answerDaemon,
     leave: leaveDaemon,
+    openConversation: openDaemonConversation,
     openSession: openDaemonSession,
     prompt: promptDaemon,
     selectProject: selectDaemonProject,
@@ -910,11 +925,36 @@ export function Pew2({
     [openDaemonSession],
   );
 
+  // A chat handed over from the laptop takes the screen, as a tapped row
+  // does: the drawer closes now, the transcript swaps in its own pass. It is
+  // reopened by the agent's own id, so it need not be in the list, and it
+  // need not wait for the socket: the reopen goes out when the daemon next
+  // announces itself.
+  useEffect(() => {
+    if (!handoff) return;
+    setHandoff(undefined);
+    setMenuOpen(false);
+    setLaunchingGoal(undefined);
+    setComposing(false);
+    startTransition(() => {
+      const opened = openDaemonConversation(handoff);
+      // Undefined: already on screen, so there is nothing to remount.
+      if (opened) setThreadKey(opened);
+    });
+  }, [handoff, openDaemonConversation]);
+
   // Deferred until the conversation the banner named is in the list: a banner
   // can launch the app cold, before the daemon has said what sessions exist,
   // and addressing an unknown id is a no-op that would silently lose it.
   useEffect(() => {
     if (!choice) return;
+    // A handoff banner names its chat by the agent's id and is opened above,
+    // listed or not.
+    if (choice.handoff) {
+      setChoice(undefined);
+      setHandoff(choice.handoff);
+      return;
+    }
     if (!daemonSessions.some((session) => session.id === choice.sessionId)) return;
     setChoice(undefined);
     if (choice.text) {

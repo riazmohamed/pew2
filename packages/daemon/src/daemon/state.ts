@@ -7,7 +7,7 @@
  */
 import type { LoadedProvider } from "../providers/registry.js";
 import type { AcpSessionHandle, AgentSession } from "../acp/connect.js";
-import { PushRegistry, pushFinishedTurn } from "../push.js";
+import { PushRegistry, pushFinishedTurn, pushHandoff, type HandoffPush } from "../push.js";
 import type { NoticeKind, wire } from "@pew2/protocol";
 import type { ActiveSession, ProviderCapabilities } from "./types.js";
 import type { VoiceController } from "../voice/controller.js";
@@ -122,6 +122,17 @@ export abstract class DaemonState {
       lastText: text ?? (kind === "finished" ? lastText : undefined),
       badge: this.waitingOnYou(),
     });
+  }
+
+  /**
+   * Push a "handed over from your laptop" banner to every registered phone.
+   *
+   * The same door as `notifyPhones`, for the one banner that is not about a
+   * live session: the chat may not be open here at all, so it is named by the
+   * agent's own id and the phone reopens it. Never awaited by callers.
+   */
+  notifyHandoff(handoff: Omit<HandoffPush, "badge">): void {
+    void pushHandoff(this.pushTargets, { ...handoff, badge: this.waitingOnYou() });
   }
 
   /** The voice layer, once created (`Daemon.voice`). */

@@ -13,6 +13,7 @@ import { agentSections, providerList, type AgentState } from "./setup-view.js";
 import { doctorView } from "./doctor-view.js";
 import { registryView } from "./registry-view.js";
 import { closingLines, renderPair, type PairView } from "./pair-view.js";
+import { HELP_GROUPS, helpCommands, helpView } from "./help-view.js";
 import type { DoctorReport } from "./doctor.js";
 import type { SyncResult } from "./registry-sync.js";
 
@@ -189,4 +190,32 @@ test("all screens degrade to ASCII together", () => {
     const text = stripAnsi(lines.join("\n"));
     expect(/[^\x00-\x7F]/.test(text)).toBe(false);
   }
+});
+
+test("the help lists every command once, on the shared layout, with its notes lined up", () => {
+  // The help is the one screen that names all the others, so a command added
+  // to the program and not to it (as `handoff` would have been) fails here.
+  const commands = helpCommands();
+  for (const command of [
+    "pew2 chat [--here]",
+    "pew2 handoff --session <id>",
+    "pew2 awake [on|off|status]",
+  ])
+    expect(commands, command).toContain(command);
+  expect(new Set(commands).size).toBe(commands.length);
+
+  const lines = helpView(plain).map(stripAnsi);
+  const body = lines.filter((l) => l !== "");
+  const marks = /^(■|░|▓|▒)/;
+  const stray = body.filter((l) => !marks.test(l) && !l.startsWith("  "));
+  expect(stray, `help has lines off the layout: ${stray.join(" | ")}`).toEqual([]);
+  // One column for every note, however long the longest command grows.
+  const entries = HELP_GROUPS.flatMap((group) => group.entries);
+  const noteColumns = new Set(
+    entries.map((entry) => body.find((l) => l.includes(entry.command))!.indexOf(entry.note)),
+  );
+  expect(entries.length).toBeGreaterThan(10);
+  expect([...noteColumns]).toHaveLength(1);
+  expect([...noteColumns][0]).toBeGreaterThan(0);
+  expect(lines.join("\n")).not.toMatch(/\berror\b|\bfailed\b/i);
 });

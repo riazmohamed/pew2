@@ -4,6 +4,7 @@
  * read in a terminal. No sockets, no TTY, no clocks of its own — `chat.ts` owns
  * those and this stays testable.
  */
+import { wire } from "@pew2/protocol";
 import { CLI_DEVICE_PREFIX } from "../device-claim.js";
 import {
   imagesFromAttachments,
@@ -25,6 +26,71 @@ export function chatDeviceId(host: string, random: string): string {
 /** The LAN socket URL, built as `pew2 pair` builds its watcher's. */
 export function chatSocketUrl(port: number, token: string): string {
   return `ws://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * The id `pew2 handoff` connects under: CLI-prefixed for the same two reasons
+ * as a chat window, and new each time, since the command lasts one request.
+ */
+export function handoffDeviceId(host: string, random: string): string {
+  return `${CLI_DEVICE_PREFIX}${host}#handoff-${random}`;
+}
+
+/** The two things a daemon socket needs of the pairing's channel. */
+export interface SocketChannel {
+  proof(deviceId: string): unknown;
+  open(envelope: unknown): unknown;
+}
+
+/**
+ * The first frame on a daemon socket: who this is, proved with the pairing
+ * key. One shape for every local client (`pew2 chat`, `pew2 handoff`), so the
+ * handshake cannot drift between them.
+ */
+export function helloFrame(
+  channel: Pick<SocketChannel, "proof">,
+  deviceId: string,
+  cursors: Record<string, number> = {},
+) {
+  return {
+    t: "hello" as const,
+    wire: wire.WIRE_VERSION,
+    role: "app" as const,
+    deviceId,
+    proof: channel.proof(deviceId),
+    cursors,
+  };
+}
+
+/** One message off a daemon socket, read. */
+export type Inbound =
+  /** In cleartext: a refusal that stops the channel (wrong key, version, device). Not retried. */
+  | { kind: "refused"; message: string }
+  /** A sealed frame, opened. */
+  | { kind: "frame"; frame: { t?: string } & Record<string, unknown> };
+
+/**
+ * Read one raw socket message, or undefined for anything that is not ours to
+ * act on: not text, not JSON, a keepalive, or a frame that would not open.
+ */
+export function readInbound(
+  channel: Pick<SocketChannel, "open"> | undefined,
+  data: unknown,
+): Inbound | undefined {
+  if (typeof data !== "string") return undefined;
+  let raw: { t?: string; code?: string; message?: string };
+  try {
+    raw = JSON.parse(data);
+  } catch {
+    return undefined;
+  }
+  if (!raw || typeof raw !== "object") return undefined;
+  if (raw.t === "error") return { kind: "refused", message: raw.message ?? raw.code ?? "refused" };
+  if (raw.t !== "e") return undefined;
+  const opened = channel?.open(raw);
+  return opened && typeof opened === "object"
+    ? { kind: "frame", frame: opened as { t?: string } & Record<string, unknown> }
+    : undefined;
 }
 
 /** Draft key: a live session id, or "" for a conversation not started yet. */

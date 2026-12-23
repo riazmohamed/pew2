@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ACTIVITY_WINDOW_MS,
+  HANDOFF_HOLD_MS,
   KeepAwake,
   awakePlatform,
   holdReason,
@@ -68,6 +69,7 @@ function controller(options: { enabled?: boolean } = {}) {
     working: false,
     permissionPending: false,
     lastClientAt: undefined as number | undefined,
+    handoffUntil: undefined as number | undefined,
   };
   const children: FakeChild[] = [];
   const spawned: string[][] = [];
@@ -173,4 +175,45 @@ test("pref file defaults on and round-trips", async () => {
   expect(await readKeepAwakeEnabled(env)).toBe(true);
   await writeKeepAwakeEnabled(false, env);
   expect(await readKeepAwakeEnabled(env)).toBe(false);
+});
+
+test("policy: a handoff holds with nothing running, until its time is up, and never when switched off", () => {
+  // Nothing working, no approval, the phone quiet for an hour: only the handoff.
+  const quiet = { ...base, lastClientAt: base.now - 60 * 60 * 1000 };
+  expect(holdReason(quiet)).toBeUndefined();
+  expect(holdReason({ ...quiet, handoffUntil: base.now + 1 })).toBe("handed to phone");
+  // The cap: at the moment it lapses, and any time after, it holds nothing.
+  expect(holdReason({ ...quiet, handoffUntil: base.now })).toBeUndefined();
+  expect(holdReason({ ...quiet, handoffUntil: base.now - 1 })).toBeUndefined();
+  // The switch and the platform still decide first.
+  expect(holdReason({ ...quiet, handoffUntil: base.now + 1, enabled: false })).toBeUndefined();
+  expect(holdReason({ ...quiet, handoffUntil: base.now + 1, supported: false })).toBeUndefined();
+  // The reasons that existed before it read as they always did.
+  expect(holdReason({ ...quiet, handoffUntil: base.now + 1, working: true })).toBe("agent working");
+  expect(HANDOFF_HOLD_MS).toBe(24 * 60 * 60 * 1000);
+});
+
+test("controller holds for a handoff and lets go when the chat is back at the laptop", () => {
+  const c = controller();
+  void c.awake.start();
+  expect(c.spawned).toEqual([]);
+
+  c.state.handoffUntil = 1_000_000 + HANDOFF_HOLD_MS;
+  c.awake.evaluate();
+  expect(c.spawned).toHaveLength(1);
+  expect(c.logs).toEqual(["[awake] holding (handed to phone)"]);
+  expect(c.awake.status.active).toBe(true);
+
+  // Released at the desk: the daemon stops naming a time.
+  c.state.handoffUntil = undefined;
+  c.awake.evaluate();
+  expect(c.children[0]!.killed).toBe(true);
+  expect(c.logs.at(-1)).toBe("[awake] released");
+  expect(c.awake.status.active).toBe(false);
+
+  // The cap: a time already past holds nothing (the controller's clock is 1_000_000).
+  c.state.handoffUntil = 1_000_000;
+  c.awake.evaluate();
+  expect(c.spawned).toHaveLength(1);
+  c.awake.stop();
 });

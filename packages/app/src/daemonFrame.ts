@@ -39,6 +39,7 @@ import { reduceMessage } from "./daemonReducer";
 import { shouldApplyRemoteDraft } from "./draftSync";
 import type { PreviewState } from "./daemonTypes";
 import { applyTunnelUpdate, mergeTunnelList, type TunnelUpdate } from "./preview";
+import { handoffFrom } from "./handoff";
 
 /** The one socket this frame arrived on, and its per-connection helpers. */
 export interface FrameConnection {
@@ -149,6 +150,15 @@ export function handleSealedFrame(
     update.content?.type === "text" &&
     typeof update.content.text === "string";
   if (!batchable) resetStream();
+
+  // A chat handed over from the laptop. Passed to the screen, which opens it
+  // as it would a tapped row; nothing here changes state, so a frame that
+  // names no conversation is simply dropped.
+  if (message.t === "session.handoff") {
+    const handoff = handoffFrom(message);
+    if (handoff) optionsRef.current.onHandoff?.(handoff);
+    return;
+  }
 
   // GG extension frames: state beside the transcript, never in it.
   if (message.t === "session.queue" && typeof message.sessionId === "string") {

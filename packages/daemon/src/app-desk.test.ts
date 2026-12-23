@@ -152,3 +152,30 @@ test("the typer sends the latest draft only, in order, then send, abort and clos
   expect(await new AppTyper(() => undefined, "win-1").prompt("x")).toBe(false);
   app.stop();
 });
+
+test("the phone button's event reaches the listener, and junk shaped like one does not", async () => {
+  const app = await startFakeApp();
+  const events: unknown[] = [];
+  const desk = new AppDesk({ file: app.file, onEvent: (event) => events.push(event) });
+  await desk.check();
+  expect(desk.available).toBe(true);
+  await until(() => app.calls.some((c) => c.route === "events"), "the stream");
+  await Bun.sleep(20);
+  const settle = async (count: number) => {
+    for (let i = 0; i < 200 && events.length < count; i++) await Bun.sleep(5);
+  };
+  app.pressPhone("win-7");
+  await settle(1);
+  expect(events).toEqual([{ type: "handoff", sessionId: "win-7" }]);
+  // No window named: nothing to hand over, so nothing is passed on.
+  app.emit({ type: "handoff" });
+  app.emit({ type: "handoff", sessionId: 7 });
+  app.emit({ type: "draft", sessionId: "win-7", text: "after" });
+  await settle(2);
+  expect(events).toEqual([
+    { type: "handoff", sessionId: "win-7" },
+    { type: "draft", sessionId: "win-7", text: "after" },
+  ]);
+  desk.stop();
+  app.stop();
+});

@@ -580,3 +580,45 @@ export class NativeTyper {
     return run.catch(() => false);
   }
 }
+
+/**
+ * The typing side of a terminal pew2 only watches (`NativeSession.kind`
+ * `"watch"`): there is none. The window is the user's own OG Coder, started by
+ * hand, so nothing is ever written into it; every action answers "not done"
+ * and the caller says so in words.
+ */
+export class WatchTyper {
+  get lastTyped(): string | undefined {
+    return undefined;
+  }
+
+  busy(_quietMs: number, _now = Date.now()): boolean {
+    return false;
+  }
+
+  observe(_text: string): void {}
+
+  draft(_text: string): void {}
+
+  prompt(_text: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  cancel(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  command(_text: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  quit(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  shiftTab(_times: number): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  stop(): void {}
+}

@@ -24,6 +24,7 @@ import type {
   WorkspaceBrowse,
   PreviewState,
 } from "./daemonTypes";
+import type { Handoff } from "./handoff";
 
 /**
  * Failed connection attempts before the app stops saying "connecting".
@@ -427,6 +428,12 @@ export interface PushAddress {
 export interface DaemonOptions {
   /** Called once per finished turn, for any session — not just the open one. */
   onTurnFinished?: (turn: TurnFinished) => void;
+  /**
+   * A chat was handed over from the laptop (`session.handoff`). Told to the
+   * screen rather than acted on here: opening a conversation also closes the
+   * drawer and remounts the thread, which only the screen can do.
+   */
+  onHandoff?: (handoff: Handoff) => void;
   /**
    * This device's push address, asked for once the channel is up.
    *

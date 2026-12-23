@@ -406,6 +406,55 @@ export const DeskOpened = z.object({
 });
 
 /**
+ * Laptop -> daemon. Send this conversation to the phone: the one press at the
+ * desk that lets work carry on from anywhere. Sent by `pew2 handoff`, which
+ * OG Coder's `/phone` runs; the GG Coder app asks the same thing over its own
+ * local API (a `handoff` event), so it never sends this frame.
+ *
+ * The folder is checked against the agent's own record for the conversation,
+ * as `session.resume`'s is. With a `pid` the terminal is still running the
+ * conversation (a reply in flight): the phone is shown it live and read-only
+ * until that process ends, and carries on with pew2's own agent after.
+ */
+export const DeskHandoff = z.object({
+  t: z.literal("desk.handoff"),
+  requestId: z.string().min(1),
+  providerId: z.string().min(1),
+  /** The agent's own id for the conversation, as `session.resume` takes it. */
+  agentSessionId: z.string().min(1),
+  cwd: z.string().min(1),
+  /** The terminal's process, while it still holds the conversation. */
+  pid: z.number().int().positive().optional(),
+});
+
+/** Daemon -> laptop, as a reply. Whether the phone was told, or why not. */
+export const DeskHandedOff = z.object({
+  t: z.literal("desk.handedOff"),
+  requestId: z.string(),
+  ok: z.boolean(),
+  /** What happened, or why not, in words for the person at the desk. */
+  message: z.string().optional(),
+});
+
+/**
+ * Daemon -> app. A conversation was handed over from the laptop: open it.
+ *
+ * The one frame that moves the phone to a chat it did not ask for, and only
+ * because a person at the desk pressed for exactly that. It names the
+ * conversation, not just a session, so a phone that has never listed the chat
+ * can still reopen it. `sessionId` is set when the daemon already holds it
+ * live (a linked GG Coder app window, a terminal reply being watched).
+ * An older app ignores the frame and gets the banner alone.
+ */
+export const SessionHandoff = z.object({
+  t: z.literal("session.handoff"),
+  providerId: z.string(),
+  agentSessionId: z.string(),
+  cwd: z.string(),
+  sessionId: z.string().optional(),
+});
+
+/**
  * A selector the agent advertises: model, thinking level, permission mode.
  *
  * pew2 never stores model names of its own. The list is whatever the connected
@@ -1961,6 +2010,7 @@ export const ClientMessage = z.discriminatedUnion("t", [
   DeskOpen,
   DeskCapture,
   DeskClose,
+  DeskHandoff,
   QueueCancel,
   AskReply,
   GoalsRequest,
@@ -2008,6 +2058,8 @@ export const ServerMessage = z.discriminatedUnion("t", [
   DeskOpened,
   DeskCaptured,
   DeskClosed,
+  DeskHandedOff,
+  SessionHandoff,
   SessionQueue,
   Goals,
   GoalResult,
@@ -2121,6 +2173,9 @@ export type DeskCapture = z.output<typeof DeskCapture>;
 export type DeskCaptured = z.output<typeof DeskCaptured>;
 export type DeskClose = z.output<typeof DeskClose>;
 export type DeskClosed = z.output<typeof DeskClosed>;
+export type DeskHandoff = z.output<typeof DeskHandoff>;
+export type DeskHandedOff = z.output<typeof DeskHandedOff>;
+export type SessionHandoff = z.output<typeof SessionHandoff>;
 export type ClientMessage = z.output<typeof ClientMessage>;
 export type ServerMessage = z.output<typeof ServerMessage>;
 export type PlanState = z.output<typeof PlanState>;

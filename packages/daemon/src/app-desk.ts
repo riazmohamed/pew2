@@ -101,7 +101,9 @@ export type AppEvent =
   | { type: "closed"; sessionId: string }
   | { type: "plan"; sessionId: string; plan: AppPlan | null }
   | { type: "ask"; sessionId: string; ask: AppAsk }
-  | { type: "ask_closed"; sessionId: string; ids: string[] };
+  | { type: "ask_closed"; sessionId: string; ids: string[] }
+  /** The window's phone button was pressed (contract v1.4): send its chat to the phone. */
+  | { type: "handoff"; sessionId: string };
 
 export type AppResult<T> = { ok: true; value: T } | { ok: false; status?: number; message: string };
 
@@ -214,6 +216,7 @@ function parseEvent(raw: unknown): AppEvent | undefined {
   if (event.type === "windows") return { type: "windows" };
   if (typeof event.sessionId !== "string") return undefined;
   if (event.type === "closed") return { type: "closed", sessionId: event.sessionId };
+  if (event.type === "handoff") return { type: "handoff", sessionId: event.sessionId };
   if (event.type === "draft" && typeof event.text === "string")
     return { type: "draft", sessionId: event.sessionId, text: event.text };
   if (event.type === "plan") {

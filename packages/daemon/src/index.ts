@@ -35,6 +35,7 @@ import {
   nativeCloseScript,
   nativeWriteScript,
   NativeTyper,
+  WatchTyper,
   defaultNativeDeps,
   nativeAlive,
   nativeProviders,
@@ -60,6 +61,7 @@ import {
   type AppAsk,
   type AppPlan,
   appAskQuestions,
+  pidAlive,
   type AppPlanDecision,
   type AppWindowInfo,
 } from "./app-desk.js";
@@ -71,6 +73,7 @@ import { readConfigPrefs, writeConfigPref } from "./config-prefs.js";
 import { writeSessionPrefs } from "./session-prefs.js";
 import type { wire } from "@pew2/protocol";
 import {
+  HANDOFF_HOLD_MS,
   KeepAwake,
   awakePlatform,
   readKeepAwakeEnabled,
@@ -134,6 +137,11 @@ export interface NativeOptions extends Partial<NativeDeskDeps> {
   throttleMs?: number;
   /** The GG Coder app's discovery (file, fetch, pid check) for tests. */
   appDesk?: Omit<AppDeskOptions, "onChange" | "onEvent" | "onLaunchable">;
+  /** Whether a handed-over terminal's process still runs, for tests. */
+  pidAlive?: (pid: number) => boolean;
+  /** The mirror's two quiet periods (`GgCoderMirror`), for tests. */
+  turnEndQuietMs?: number;
+  batchSettleMs?: number;
   /** `pew2 chat` window opening (AppleScript, Terminal) for tests and `scripts/soak`. */
   desk?: Partial<DeskDeps>;
 }
@@ -220,12 +228,55 @@ export class Daemon extends DaemonConnectSession {
           if ((session.permissions?.size ?? 0) > 0 || (session.asks?.size ?? 0) > 0)
             permissionPending = true;
         }
-        return { working, permissionPending, lastClientAt: this.lastClientAt };
+        return {
+          working,
+          permissionPending,
+          lastClientAt: this.lastClientAt,
+          handoffUntil: this.handoffUntil(),
+        };
       },
       readEnabled: () => readKeepAwakeEnabled(this.env),
       writeEnabled: (enabled) => writeKeepAwakeEnabled(enabled, this.env),
       onChange: () => this.announceProviders(),
     });
+  }
+
+  /**
+   * Chats handed to the phone and not used at the laptop since, by
+   * conversation, with when each one's hold lapses. Whoever handed a chat
+   * over has left the laptop, so the machine stays awake for the phone until
+   * they are back at that chat (typing in its window, or carrying it on in
+   * the terminal) or a day has gone by.
+   */
+  private readonly handoffHolds = new Map<string, number>();
+
+  /** When the last outstanding handoff's hold lapses, if any is outstanding. */
+  handoffUntil(now: number = Date.now()): number | undefined {
+    let latest: number | undefined;
+    for (const [agentSessionId, until] of this.handoffHolds) {
+      if (until <= now) this.handoffHolds.delete(agentSessionId);
+      else if (latest === undefined || until > latest) latest = until;
+    }
+    return latest;
+  }
+
+  private holdForHandoff(agentSessionId: string) {
+    this.handoffHolds.set(agentSessionId, Date.now() + HANDOFF_HOLD_MS);
+    this.awake.evaluate();
+  }
+
+  /** The chat is in use at the laptop again: its handoff no longer keeps the machine awake. */
+  private releaseHandoff(agentSessionId: string | undefined) {
+    if (!agentSessionId || !this.handoffHolds.delete(agentSessionId)) return;
+    console.log(`[handoff] ${agentSessionId} is in use at the laptop again`);
+    this.awake.evaluate();
+  }
+
+  /** Went on in the terminal or the GG Coder app: someone is back at the laptop on it. */
+  override async movedOnDisk(sessionId: string): Promise<boolean> {
+    const moved = await super.movedOnDisk(sessionId);
+    if (moved) this.releaseHandoff(this.sessions.get(sessionId)?.agentSessionId);
+    return moved;
   }
 
   /**
@@ -1086,7 +1137,8 @@ export class Daemon extends DaemonConnectSession {
       });
     };
     for (const [sessionId, session] of this.sessions)
-      if (session.native)
+      // A watched terminal is the user's own: never offered for closing.
+      if (session.native && session.native.kind !== "watch")
         add(session.agentSessionId, "native", session.native.kind === "app", sessionId);
     for (const window of this.chatWindows.values()) add(window.agentSessionId, "chat");
     return windows;
@@ -1168,7 +1220,10 @@ export class Daemon extends DaemonConnectSession {
       target.agentSessionId;
     const natives = agentSessionId
       ? [...this.sessions.values()].filter(
-          (session) => session.native && session.agentSessionId === agentSessionId,
+          (session) =>
+            session.native &&
+            session.native.kind !== "watch" &&
+            session.agentSessionId === agentSessionId,
         )
       : [];
     const chats = agentSessionId
@@ -1475,7 +1530,9 @@ export class Daemon extends DaemonConnectSession {
    * starts fresh and the conversation it writes is found and mirrored.
    */
   private async attachNative(args: {
-    kind?: "iterm" | "app";
+    kind?: "iterm" | "app" | "watch";
+    /** `watch`: the terminal already running the conversation. Nothing is opened. */
+    pid?: number;
     provider: { command: string };
     providerId: string;
     cwd: string;
@@ -1504,18 +1561,21 @@ export class Daemon extends DaemonConnectSession {
     await mirror?.baseline();
 
     const isApp = args.kind === "app";
+    const isWatch = args.kind === "watch";
     const opened = args.appWindow
       ? { ok: true as const, appSessionId: args.appWindow.sessionId }
-      : isApp
-        ? await this.openAppWindow(providerId, cwd, args.agentSessionId)
-        : await openNativeWindow(this.nativeDeps, {
-            // The full path: the window's login shell may not have the agent's
-            // folder on its PATH (see `commandPath`).
-            command: commandPath(args.provider.command, this.env) ?? args.provider.command,
-            providerId,
-            agentSessionId: args.agentSessionId,
-            cwd,
-          });
+      : isWatch
+        ? { ok: true as const }
+        : isApp
+          ? await this.openAppWindow(providerId, cwd, args.agentSessionId)
+          : await openNativeWindow(this.nativeDeps, {
+              // The full path: the window's login shell may not have the agent's
+              // folder on its PATH (see `commandPath`).
+              command: commandPath(args.provider.command, this.env) ?? args.provider.command,
+              providerId,
+              agentSessionId: args.agentSessionId,
+              cwd,
+            });
     if (!opened.ok) return { ok: false, message: opened.message };
     const appSessionId = "appSessionId" in opened ? opened.appSessionId : undefined;
 
@@ -1571,16 +1631,25 @@ export class Daemon extends DaemonConnectSession {
             mirror: mirror!,
             configOptions,
           }
-        : {
-            itermSessionId: "itermSessionId" in opened ? opened.itermSessionId : "",
-            typer: new NativeTyper(
-              "itermSessionId" in opened ? opened.itermSessionId : "",
-              this.nativeDeps.osa,
-              this.nativeOptions.throttleMs,
-            ),
-            mirror: mirror!,
-            configOptions,
-          };
+        : isWatch
+          ? {
+              kind: "watch",
+              itermSessionId: "",
+              pid: args.pid,
+              typer: new WatchTyper(),
+              mirror: mirror!,
+              configOptions,
+            }
+          : {
+              itermSessionId: "itermSessionId" in opened ? opened.itermSessionId : "",
+              typer: new NativeTyper(
+                "itermSessionId" in opened ? opened.itermSessionId : "",
+                this.nativeDeps.osa,
+                this.nativeOptions.throttleMs,
+              ),
+              mirror: mirror!,
+              configOptions,
+            };
     const mirrorSession: ActiveSession = {
       log,
       providerId,
@@ -1621,6 +1690,8 @@ export class Daemon extends DaemonConnectSession {
       return { ok: true, app: APP_NAME };
     }
     this.watchNativeWindow(native);
+    // No screen to read: the terminal is not pew2's window.
+    if (native.kind === "watch") return { ok: true };
     this.readNativeWindow(native);
     return { ok: true, app: "iTerm" };
   }
@@ -1636,6 +1707,8 @@ export class Daemon extends DaemonConnectSession {
       cwd,
       sessionsRoot: this.nativeOptions.sessionsRoot,
       pollMs: this.nativeOptions.pollMs,
+      turnEndQuietMs: this.nativeOptions.turnEndQuietMs,
+      batchSettleMs: this.nativeOptions.batchSettleMs,
       callbacks: {
         onUpdate: (update) => {
           const session = target();
@@ -1664,12 +1737,28 @@ export class Daemon extends DaemonConnectSession {
           const session = target();
           if (session) this.nativeTurnStart(session);
         },
-        onTurnEnd: () => {
+        onTurnEnd: (how) => {
           const session = target();
-          if (session) this.nativeTurnEnd(session);
+          if (!session) return;
+          // Quiet after a prompt is only a guess that the turn ended. A window
+          // that says it is working knows better, and ends the turn itself
+          // (its status, or the terminal exiting).
+          if (how === "settled" && this.nativeBusy(session.native)) return;
+          this.nativeTurnEnd(session);
         },
       },
     });
+  }
+
+  /** Whether the window itself says it is working: the last status read, or a watched terminal still running. */
+  private nativeBusy(native: NativeSession | undefined): boolean {
+    if (!native) return false;
+    if (native.kind === "watch") return this.watchedAlive(native);
+    return native.statusRun?.status === "busy";
+  }
+
+  private watchedAlive(native: NativeSession): boolean {
+    return native.pid !== undefined && (this.nativeOptions.pidAlive ?? pidAlive)(native.pid);
   }
 
   /** The live session an app window is mirrored into, with its pew2 id. */
@@ -2055,6 +2144,13 @@ export class Daemon extends DaemonConnectSession {
       void this.relinkAppWindows().catch(() => {});
       return;
     }
+    if (event.type === "handoff") {
+      // Before the mirror lookup: the window need not be linked yet.
+      void this.handoffAppWindow(event.sessionId).catch((error) =>
+        console.error(`[handoff] app window ${event.sessionId}: ${String(error)}`),
+      );
+      return;
+    }
     const native = this.appNative(event.sessionId);
     if (!native) return;
     if (event.type === "closed") {
@@ -2078,6 +2174,7 @@ export class Daemon extends DaemonConnectSession {
     // The app never echoes `/phone/draft` text, so this is the desk typing.
     native.deskInput = event.text;
     native.typer.observe(event.text);
+    if (event.text !== "") this.releaseHandoff(this.sessions.get(sessionId)?.agentSessionId);
     this.send(this.setDraft(sessionId, event.text, DESK_DRAFT_FROM));
   }
 
@@ -2286,6 +2383,208 @@ export class Daemon extends DaemonConnectSession {
     return linked;
   }
 
+  /**
+   * Send a conversation to the phone, asked for at the desk: OG Coder's
+   * `/phone` (through `pew2 handoff`) or the GG Coder app's phone button.
+   *
+   * Nothing new is run. A chat pew2 already holds live is pointed at; a
+   * terminal still replying (`pid`) is watched, read-only, until it exits and
+   * the usual "window closed" path gives the chat to pew2's own agent; an
+   * idle one is reopened by the phone, as from its list. The phone is then
+   * told to open it (`session.handoff`), which is the one time it moves to a
+   * chat it did not ask for.
+   *
+   * The caller has already checked `cwd` against the agent's own record.
+   */
+  async handoff(args: {
+    providerId: string;
+    agentSessionId: string;
+    cwd: string;
+    pid?: number;
+  }): Promise<HandoffResult> {
+    const { providerId, agentSessionId, cwd } = args;
+    const provider = this.providers.find((p) => p.manifest.id === providerId);
+    if (
+      !provider ||
+      !HANDOFF_PROVIDERS.includes(providerId) ||
+      // GG Goals has no switch of its own: it is on while OG Coder is.
+      !this.isEnabled(providerId === GG_GOALS_ID ? GG_PROVIDER_ID : providerId)
+    ) {
+      return {
+        ok: false,
+        message: "pew2 can't open this agent's chats on the phone from this computer.",
+      };
+    }
+    // One handoff per chat at a time: a second press joins the first.
+    const pending = this.handingOff.get(agentSessionId);
+    if (pending) return pending;
+    const handing = this.handoffOnce(provider, args).finally(() =>
+      this.handingOff.delete(agentSessionId),
+    );
+    this.handingOff.set(agentSessionId, handing);
+    const result = await handing;
+    if (result.ok) this.announceHandoff({ providerId, agentSessionId, cwd }, result.sessionId);
+    console.log(
+      `[handoff] ${agentSessionId}: ${result.ok ? `ok${result.sessionId ? ` (${result.sessionId})` : ""}` : result.message}`,
+    );
+    return result;
+  }
+
+  private readonly handingOff = new Map<string, Promise<HandoffResult>>();
+
+  /**
+   * The folder a chat being handed over really lives in, or undefined when
+   * the one named is not it. The agent's own record comes first, as for a
+   * resume. A chat minutes old is not in that list yet, so the file OG Coder
+   * keeps for it, found in the folder named, is taken as the same record: the
+   * laptop is believed only about a chat that is on this disk where it says.
+   */
+  async handoffCwd(
+    providerId: string,
+    agentSessionId: string,
+    cwd: string,
+  ): Promise<string | undefined> {
+    const recorded = await this.agentSessionCwd(providerId, agentSessionId);
+    if (recorded) return recorded;
+    if (!HANDOFF_PROVIDERS.includes(providerId) || !path.isAbsolute(cwd)) return undefined;
+    const found = await findConversationFile(
+      path.join(
+        this.nativeOptions.sessionsRoot ?? path.join(homedir(), ".gg", "sessions"),
+        encodeCwd(cwd),
+      ),
+      { agentSessionId },
+    );
+    return found ? this.rememberProject(cwd) : undefined;
+  }
+
+  private async handoffOnce(
+    provider: { command: string },
+    args: { providerId: string; agentSessionId: string; cwd: string; pid?: number },
+  ): Promise<HandoffResult> {
+    const { providerId, agentSessionId, cwd } = args;
+    const running = args.pid !== undefined && (this.nativeOptions.pidAlive ?? pidAlive)(args.pid);
+
+    // Already in a window pew2 mirrors (opened from the phone, linked to the
+    // app, or watched since an earlier press): that mirror is the chat.
+    const mirrored = this.nativeSessionFor(providerId, agentSessionId);
+    if (mirrored) return { ok: true, message: HANDOFF_DONE, sessionId: mirrored };
+
+    // pew2's own agent has it loaded. Mid-turn it is the one writing, and is
+    // left to; otherwise the laptop's copy is the newer one, so the agent is
+    // let go and the chat is loaded fresh, as a resume would.
+    const own = this.liveSessionFor(providerId, agentSessionId);
+    if (own) {
+      if (this.sessions.get(own)?.working)
+        return { ok: true, message: HANDOFF_DONE, sessionId: own };
+      await this.close(own);
+    }
+
+    if (!running) return { ok: true, message: HANDOFF_DONE };
+
+    const configOptions = withStoredPrefs(
+      (await this.probes.get(providerId)?.catch(() => undefined))?.configOptions ??
+        (await readProbeCache(providerId, this.env))?.configOptions ??
+        [],
+      await readConfigPrefs(providerId),
+    );
+    const history = await loadGgCoderDisplayHistory(
+      agentSessionId,
+      cwd,
+      this.nativeOptions.sessionsRoot,
+    ).catch(() => undefined);
+    const result = await this.attachNative({
+      kind: "watch",
+      pid: args.pid,
+      provider,
+      providerId,
+      cwd,
+      configOptions,
+      agentSessionId,
+      history,
+      resumed: true,
+    });
+    const sessionId = result.ok ? this.nativeSessionFor(providerId, agentSessionId) : undefined;
+    const session = sessionId ? this.sessions.get(sessionId) : undefined;
+    if (!sessionId || !session)
+      return { ok: false, message: result.message ?? "pew2 couldn't follow this chat." };
+    // The terminal names a pid only while a reply is running: shown as
+    // working from the start, not from its next step.
+    this.nativeTurnStart(session);
+    return { ok: true, message: HANDOFF_WATCHING, sessionId };
+  }
+
+  /**
+   * The GG Coder app's phone button, pressed in one of its windows. The
+   * window is linked as a reopen from the phone links it, and keeps working;
+   * a window pew2 already mirrors is just pointed at.
+   */
+  async handoffAppWindow(appSessionId: string): Promise<HandoffResult> {
+    const windows = await this.appDesk.client?.windows().catch(() => undefined);
+    const window = windows?.find((w) => w.sessionId === appSessionId);
+    const agentSessionId = window?.agentSessionId ?? undefined;
+    if (!window || !agentSessionId) {
+      const message = window
+        ? "That window has no chat yet. Send its first message, then hand it over."
+        : "pew2 couldn't find that window in the GG Coder app.";
+      console.log(`[handoff] app window ${appSessionId}: ${message}`);
+      return { ok: false, message };
+    }
+    const providerId = window.mode === "goal" ? GG_GOALS_ID : GG_PROVIDER_ID;
+    const sessionId =
+      this.nativeSessionFor(providerId, agentSessionId) ??
+      (await this.linkAppWindowFor(providerId, agentSessionId));
+    if (!sessionId) {
+      const message = "pew2 couldn't link that window. Is Phone control on in the GG Coder app?";
+      console.log(`[handoff] app window ${appSessionId}: ${message}`);
+      return { ok: false, message };
+    }
+    this.announceHandoff({ providerId, agentSessionId, cwd: window.cwd }, sessionId);
+    console.log(`[handoff] app window ${appSessionId}: ok (${sessionId})`);
+    return { ok: true, message: HANDOFF_DONE, sessionId };
+  }
+
+  /** Tell every phone to open the chat. */
+  private announceHandoff(
+    conversation: { providerId: string; agentSessionId: string; cwd: string },
+    sessionId: string | undefined,
+  ) {
+    this.send({ t: "session.handoff", ...conversation, ...(sessionId && { sessionId }) });
+    // For a phone whose app is asleep, and so heard none of that.
+    this.notifyHandoff({
+      providerId: conversation.providerId,
+      agentSessionId: conversation.agentSessionId,
+      ...(sessionId && { sessionId }),
+      folder: folderName(conversation.cwd),
+      agentName: this.providers.find((p) => p.manifest.id === conversation.providerId)?.manifest
+        .name,
+    });
+    this.handedOver.delete(conversation.agentSessionId);
+    this.handedOver.set(conversation.agentSessionId, {
+      providerId: conversation.providerId,
+      cwd: conversation.cwd,
+    });
+    // Newest kept: a tap on a banner older than these falls back to the agent's own list.
+    for (const oldest of this.handedOver.keys()) {
+      if (this.handedOver.size <= HANDED_OVER_KEPT) break;
+      this.handedOver.delete(oldest);
+    }
+    this.holdForHandoff(conversation.agentSessionId);
+  }
+
+  /** Where each chat handed over lately lives, by the agent's id for it. */
+  private readonly handedOver = new Map<string, { providerId: string; cwd: string }>();
+
+  /**
+   * The folder of a chat handed over from the laptop, for a reopen that names
+   * none. A banner does not carry it, and a chat minutes old is not yet in
+   * the agent's own list, where a reopen looks first. Undefined for any chat
+   * that was not handed over: every other reopen is decided as before.
+   */
+  handedOverCwd(providerId: string, agentSessionId: string): string | undefined {
+    const known = this.handedOver.get(agentSessionId);
+    return known?.providerId === providerId ? known.cwd : undefined;
+  }
+
   /** The app came back: its windows reopen over a few seconds, so look a few times. */
   private scheduleRelinks() {
     for (const delay of [0, 3_000, 10_000, 30_000]) {
@@ -2359,6 +2658,7 @@ export class Daemon extends DaemonConnectSession {
     const option = native.configOptions.find((o) => o.id === configId);
     if (!option) throw new Error(`Unknown option '${configId}'`);
     if (native.kind === "app") return this.setAppConfigOption(native, option, value);
+    if (native.kind === "watch") throw new Error(WATCH_REFUSAL);
     if (option.category !== "model" && option.category !== "thought_level")
       throw new Error(NATIVE_CONFIG_REFUSAL);
     native.configuring = true;
@@ -2483,6 +2783,7 @@ export class Daemon extends DaemonConnectSession {
     native.deskInput = input;
     native.typer.observe(input);
     if (first && input === "") return;
+    if (input !== "") this.releaseHandoff(session.agentSessionId);
     this.send(this.setDraft(sessionId, input, DESK_DRAFT_FROM));
   }
 
@@ -2521,7 +2822,11 @@ export class Daemon extends DaemonConnectSession {
     native.aliveTimer = setInterval(() => {
       if (checking) return;
       checking = true;
-      void nativeAlive(this.nativeDeps, native.itermSessionId)
+      const stillThere =
+        native.kind === "watch"
+          ? Promise.resolve(this.watchedAlive(native))
+          : nativeAlive(this.nativeDeps, native.itermSessionId);
+      void stillThere
         .then((alive) => {
           if (alive || !this.nativeSessionId(native)) return;
           // Whatever the agent wrote last is on the phone before it lets go.
@@ -2588,6 +2893,9 @@ export class Daemon extends DaemonConnectSession {
   ) {
     const native = session.native;
     if (!native) return;
+    // Nothing is typed into a terminal pew2 only watches: said in words,
+    // before the message is echoed as if it had gone.
+    if (native.kind === "watch") throw new Error(WATCH_REFUSAL);
     const sessionId = session.log.sessionId;
     session.lastUsedAt = Date.now();
     const stored = await storeAttachments(sessionId, attachments);
@@ -2899,6 +3207,27 @@ export const NATIVE_TURN_GRACE_MS = 4_000;
 
 /** `from` on a draft typed at the desk, in OG Coder's own window. */
 export const DESK_DRAFT_FROM = "desk";
+
+/** What the phone is told when it writes to a chat the laptop is still replying in. */
+export const WATCH_REFUSAL = "Still finishing a reply on the laptop. Send it again once that ends.";
+
+/** Agents whose chats can be handed to the phone: the ones kept in `~/.gg/sessions`. */
+const HANDOFF_PROVIDERS: readonly string[] = [GG_PROVIDER_ID, GG_GOALS_ID];
+
+/** How many handed-over chats' folders are remembered (memory only). */
+const HANDED_OVER_KEPT = 50;
+
+const HANDOFF_DONE = "Handed to your phone. Carry on there.";
+const HANDOFF_WATCHING =
+  "Handed to your phone. It shows this reply live, and takes over when it ends.";
+
+/** What a handoff answers the desk with, in words either way. */
+export interface HandoffResult {
+  ok: boolean;
+  message: string;
+  /** pew2's live session for the chat, when it holds one. */
+  sessionId?: string;
+}
 
 /** How many steps forward through an option's values from current to `value`. */
 export function cycleDistance(option: ConfigOption, value: string | boolean): number {

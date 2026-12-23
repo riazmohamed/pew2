@@ -38,6 +38,8 @@ export interface FakeApp {
   acceptAgentSessionId: string | null;
   /** Push an SSE event to every listener. */
   emit(event: unknown): void;
+  /** The window's phone button, pressed at the desk (contract v1.4). */
+  pressPhone(sessionId: string): void;
   /** Drop every event stream (the app quitting). */
   dropStreams(): void;
   stop(): void;
@@ -59,6 +61,9 @@ export async function startFakeApp(): Promise<FakeApp> {
     emit(event) {
       for (const stream of streams)
         stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+    },
+    pressPhone(sessionId) {
+      app.emit({ type: "handoff", sessionId });
     },
     dropStreams() {
       for (const stream of streams) stream.close();

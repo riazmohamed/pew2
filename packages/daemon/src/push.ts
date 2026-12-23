@@ -338,6 +338,61 @@ export async function pushFinishedTurn(
   await sendMessages(registry, pushMessages(registry, turn));
 }
 
+/** A chat sent to the phone from the laptop (`Daemon.handoff`). */
+export interface HandoffPush extends NoticeOrigin {
+  providerId: string;
+  /** The agent's own id for the chat: what a reopen is addressed by. */
+  agentSessionId: string;
+  /** pew2's live session for it, when it holds one (a linked window, a watched reply). */
+  sessionId?: string;
+  badge?: number;
+}
+
+export type HandoffMessage = ExpoMessage<{
+  kind: "handoff";
+  providerId: string;
+  agentSessionId: string;
+  sessionId?: string;
+}>;
+
+/**
+ * The "handed over from your laptop" banner, one per phone.
+ *
+ * It names the chat by the agent's id as well as by session, so a tap opens a
+ * chat this phone never listed. The folder is deliberately not in it: a push
+ * is read by Expo, Apple and Google, and they are shown the project's name in
+ * the title and nothing more of where it lives. The daemon supplies the folder
+ * when the phone reopens the chat (`Daemon.handedOverCwd`).
+ *
+ * No reply box (nothing ended, so a typed line has no turn to answer) and no
+ * widget wake-up (the widget counts finished turns).
+ */
+export function handoffMessages(registry: PushRegistry, handoff: HandoffPush): HandoffMessage[] {
+  const title = noticeTitle(handoff);
+  const body = noticeBody(undefined, "handoff");
+  return registry.list().map((target) => ({
+    to: target.token,
+    title,
+    body,
+    data: {
+      kind: "handoff",
+      providerId: handoff.providerId,
+      agentSessionId: handoff.agentSessionId,
+      ...(handoff.sessionId ? { sessionId: handoff.sessionId } : null),
+    },
+    sound: "default",
+    ...(target.channelId ? { channelId: target.channelId } : null),
+    ...(handoff.badge !== undefined ? { badge: handoff.badge } : null),
+    priority: "high",
+  }));
+}
+
+/** Tell every paired phone a chat was handed to it. Never throws, never retried, like a turn push. */
+export async function pushHandoff(registry: PushRegistry, handoff: HandoffPush): Promise<void> {
+  if (registry.size === 0) return;
+  await sendMessages(registry, handoffMessages(registry, handoff));
+}
+
 /** What a voice "ring" says: one alert for everything waiting. */
 export interface VoiceRingPush {
   /** "3 things waiting: …" */

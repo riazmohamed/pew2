@@ -361,3 +361,65 @@ test("the desk announcement's app list and app windows are optional", () => {
     expect(newer.data.desk?.windows?.[0]?.app).toBe(true);
   }
 });
+
+test("desk.handoff names a conversation, with the terminal's pid only while it holds it", () => {
+  const base = {
+    t: "desk.handoff",
+    requestId: "r",
+    providerId: "ggcoder",
+    agentSessionId: "a1",
+    cwd: "/Users/someone/api",
+  };
+  expect(ClientMessage.safeParse(base).success).toBe(true);
+  expect(ClientMessage.safeParse({ ...base, pid: 4321 }).success).toBe(true);
+  // A handoff of nothing in particular, or of a process that cannot exist, is refused.
+  for (const bad of [
+    { ...base, agentSessionId: "" },
+    { ...base, cwd: undefined },
+    { ...base, providerId: undefined },
+    { ...base, requestId: "" },
+    { ...base, pid: 0 },
+    { ...base, pid: 1.5 },
+    { ...base, pid: "4321" },
+  ]) {
+    expect(ClientMessage.safeParse(bad).success).toBe(false);
+  }
+  // One direction only: a phone is never sent the request, a laptop never sends the reply.
+  expect(ServerMessage.safeParse(base).success).toBe(false);
+});
+
+test("desk.handedOff answers the laptop, in words when there is something to say", () => {
+  expect(ServerMessage.safeParse({ t: "desk.handedOff", requestId: "r", ok: true }).success).toBe(
+    true,
+  );
+  expect(
+    ServerMessage.safeParse({
+      t: "desk.handedOff",
+      requestId: "r",
+      ok: false,
+      message: "No phone is paired with this computer.",
+    }).success,
+  ).toBe(true);
+  expect(ServerMessage.safeParse({ t: "desk.handedOff", requestId: "r" }).success).toBe(false);
+  expect(ClientMessage.safeParse({ t: "desk.handedOff", requestId: "r", ok: true }).success).toBe(
+    false,
+  );
+});
+
+test("session.handoff carries the conversation, and a session id only when one is live", () => {
+  const conversation = {
+    t: "session.handoff",
+    providerId: "ggcoder",
+    agentSessionId: "a1",
+    cwd: "/Users/someone/api",
+  };
+  const cold = ServerMessage.safeParse(conversation);
+  expect(cold.success).toBe(true);
+  const live = ServerMessage.safeParse({ ...conversation, sessionId: "ggcoder-abc" });
+  expect(live.success).toBe(true);
+  if (live.success && live.data.t === "session.handoff")
+    expect(live.data.sessionId).toBe("ggcoder-abc");
+  // Without the conversation a phone that never listed the chat could not open it.
+  expect(ServerMessage.safeParse({ t: "session.handoff", sessionId: "s" }).success).toBe(false);
+  expect(ClientMessage.safeParse(conversation).success).toBe(false);
+});

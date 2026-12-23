@@ -214,3 +214,56 @@ describe("waitingCount", () => {
     expect(waitingCount([{ id: "a" }], {})).toBe(0);
   });
 });
+
+describe("duplicatePush: a handoff banner", () => {
+  const banner = {
+    local: false,
+    kind: "handoff" as const,
+    sessionId: undefined as string | undefined,
+    openSessionId: undefined as string | undefined,
+    announcedAt: undefined as number | undefined,
+    handoffSeenAt: undefined as number | undefined,
+    now: 1_000_000,
+    windowMs: 10_000,
+  };
+
+  it("shows when the app never heard the handoff itself", () => {
+    // In front but reconnecting: the frame was missed, so the banner is the
+    // only word of it. With or without a session named.
+    expect(duplicatePush(banner)).toBe(false);
+    expect(duplicatePush({ ...banner, sessionId: "ggcoder-abc" })).toBe(false);
+  });
+
+  it("is dropped once the frame has already opened that chat", () => {
+    expect(duplicatePush({ ...banner, handoffSeenAt: banner.now - 2_000 })).toBe(true);
+    // Even naming a session that is no longer the one on screen: the reopen
+    // re-keys it, so the ids never match and must not be what decides.
+    expect(
+      duplicatePush({
+        ...banner,
+        sessionId: "ggcoder-old",
+        openSessionId: "ggcoder-new",
+        handoffSeenAt: banner.now - 2_000,
+      }),
+    ).toBe(true);
+  });
+
+  it("shows again for a later press, and is never mistaken for a turn ending", () => {
+    expect(duplicatePush({ ...banner, handoffSeenAt: banner.now - 5 * 60_000 })).toBe(false);
+    // A local banner raised for that session moments ago is about a turn, not this.
+    expect(duplicatePush({ ...banner, sessionId: "s1", announcedAt: banner.now - 1_000 })).toBe(
+      false,
+    );
+  });
+
+  it("leaves every other kind judged exactly as before", () => {
+    const turn = { ...banner, kind: "finished" as const, sessionId: "s1" };
+    // Seeing a handoff says nothing about a finished turn's banner.
+    expect(duplicatePush({ ...turn, handoffSeenAt: banner.now - 1_000 })).toBe(false);
+    expect(duplicatePush({ ...turn, openSessionId: "s1" })).toBe(true);
+    expect(duplicatePush({ ...turn, announcedAt: banner.now - 1_000 })).toBe(true);
+    expect(duplicatePush({ ...turn, kind: "approval", announcedAt: banner.now - 1_000 })).toBe(
+      false,
+    );
+  });
+});

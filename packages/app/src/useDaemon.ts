@@ -67,6 +67,7 @@ import { useImageCache } from "./useImageCache";
 import { openConnection } from "./daemonConnection";
 import { shareInFlight } from "./inFlight";
 import { createActions, deliverPrompt as deliverPromptVia } from "./daemonActions";
+import { handoffTarget, type Handoff } from "./handoff";
 export type { PushAddress, TurnFinished } from "./daemonState";
 
 /**
@@ -796,8 +797,31 @@ export function useDaemon(
           30_000,
         );
       },
+      /**
+       * Open a chat handed over from the laptop, named by the agent's own id
+       * rather than by a row: reopened through `openSession`'s reload path,
+       * so the daemon answers with whatever now holds it. Works offline too:
+       * the reopen is sent when the daemon next announces itself.
+       *
+       * @returns the row now on screen, or undefined when it already was.
+       */
+      openConversation: (handoff: Handoff): string | undefined => {
+        const target = handoffTarget(handoff, {
+          sessions: sessionsRef.current,
+          sessionId: sessionRef.current,
+          viewing: viewingRef.current,
+          restoring: restoring.current,
+          awaitingResume: awaitingResume.current,
+        });
+        if (!target) return undefined;
+        // Remembered first: that is what makes `openSession` reload a row it
+        // would otherwise show from memory, and open one it does not hold.
+        restoring.current = target;
+        actions.openSession(target.id);
+        return target.id;
+      },
     };
-  }, [post, storeImage]);
+  }, [post, storeImage, actions]);
 
   /**
    * Open a GG Coder goal: its live session, else resume the agent's own

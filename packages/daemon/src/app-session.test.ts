@@ -818,3 +818,93 @@ test("two reopens at once make one link (17 Dec)", async () => {
   expect(mirrors).toHaveLength(1);
   rig.done();
 });
+
+test("the app's phone button links its window and tells the phone to open that chat", async () => {
+  // Nothing here mirrors the window yet (the phone never opened this chat),
+  // and pew2's own agent holds a stale copy of it.
+  const rig = await appRig();
+  const { app, daemon, sent } = rig;
+  app.windows = [{ ...restoredWindow("win-1"), busy: true }];
+  // The daemon follows the app's events once it has found it.
+  await until(() => app.calls.some((c) => c.route === "events"), "the event stream");
+  await Bun.sleep(20);
+  app.pressPhone("win-1");
+  const handoff = await until(() => sent.find((m) => m.t === "session.handoff"), "the handoff");
+  expect(handoff).toMatchObject({ providerId: "ggcoder", agentSessionId: AGENT_ID, cwd: CWD });
+  // Linked exactly as a reopen from the phone links it: the window is the
+  // one writer, and its mirror is the session the phone is pointed at.
+  expect(daemon.isAppWindow(handoff.sessionId)).toBe(true);
+  expect(rig.closedCount()).toBe(1);
+  const started = sent.filter((m) => m.t === "session.started" && m.agentSessionId === AGENT_ID);
+  expect(started).toHaveLength(1);
+  expect(started[0]).toMatchObject({ sessionId: handoff.sessionId, resumed: true, cwd: CWD });
+  // Announced before the phone is told to open it, so it knows the id.
+  expect(sent.indexOf(started[0])).toBeLessThan(sent.indexOf(handoff));
+  // The phone types into the window from here on.
+  await rig.send({ t: "session.prompt", sessionId: handoff.sessionId, text: "carry on" });
+  await until(() => app.calls.find((c) => c.route === "send"), "the prompt in the window");
+  expect(app.calls.find((c) => c.route === "send")?.body).toEqual({
+    sessionId: "win-1",
+    text: "carry on",
+  });
+
+  // A second press points at the same mirror: no second link, no second agent.
+  app.pressPhone("win-1");
+  await until(() => sent.filter((m) => m.t === "session.handoff").length === 2, "the second");
+  expect(sent.findLast((m) => m.t === "session.handoff").sessionId).toBe(handoff.sessionId);
+  expect(
+    sent.filter((m) => m.t === "session.started" && m.agentSessionId === AGENT_ID),
+  ).toHaveLength(1);
+  rig.done();
+});
+
+test("a phone button on a window with no chat, or one the app no longer has, tells the phone nothing", async () => {
+  const rig = await appRig();
+  const { app, daemon, sent } = rig;
+  app.windows = [{ ...restoredWindow("win-1"), agentSessionId: null }];
+  expect(await daemon.handoffAppWindow("win-1")).toMatchObject({ ok: false });
+  expect((await daemon.handoffAppWindow("win-1")).message).toContain("no chat yet");
+  expect(await daemon.handoffAppWindow("win-gone")).toMatchObject({ ok: false });
+  await until(() => app.calls.some((c) => c.route === "events"), "the event stream");
+  await Bun.sleep(20);
+  app.pressPhone("win-gone");
+  await Bun.sleep(60);
+  expect(sent.some((m) => m.t === "session.handoff")).toBe(false);
+  expect(rig.closedCount()).toBe(0);
+  rig.done();
+});
+
+test("a GG Goals window is handed over as a goal, not as an OG Coder chat", async () => {
+  const rig = await appRig();
+  const { app, daemon } = rig;
+  app.windows = [{ ...restoredWindow("win-1"), mode: "goal" }];
+  // GG Goals is not offered in this rig, so nothing may be linked under ggcoder instead.
+  const result = await daemon.handoffAppWindow("win-1");
+  expect(result.ok).toBe(false);
+  expect(rig.sent.some((m) => m.t === "session.handoff")).toBe(false);
+  expect(rig.closedCount()).toBe(0);
+  rig.done();
+});
+
+test("after the phone button, typing in the window again ends the awake hold; the phone typing does not", async () => {
+  const rig = await appRig();
+  const { app, daemon, sent } = rig;
+  app.windows = [restoredWindow("win-1")];
+  await until(() => app.calls.some((c) => c.route === "events"), "the event stream");
+  await Bun.sleep(20);
+  app.pressPhone("win-1");
+  const handoff = await until(() => sent.find((m) => m.t === "session.handoff"), "the handoff");
+  expect(daemon.handoffUntil()).toBeDefined();
+
+  // The phone drafting into the window is not someone at the laptop.
+  await rig.send({ t: "session.draft", sessionId: handoff.sessionId, text: "from the phone" });
+  await until(() => app.calls.find((c) => c.route === "draft"), "the draft in the window");
+  // Nor is the composer emptying after a send.
+  app.emit({ type: "draft", sessionId: "win-1", text: "" });
+  await Bun.sleep(40);
+  expect(daemon.handoffUntil()).toBeDefined();
+
+  app.emit({ type: "draft", sessionId: "win-1", text: "back at my desk" });
+  await until(() => daemon.handoffUntil() === undefined, "the hold to end");
+  rig.done();
+});

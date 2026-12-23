@@ -26,6 +26,7 @@ import * as Notifications from "expo-notifications";
 import type { NoticeKind } from "@pew2/protocol";
 import type { Notice } from "../notificationPolicy";
 import { duplicatePush } from "../notificationPolicy";
+import { HANDOFF_SEEN_MS, handoffFrom, type Handoff } from "../handoff";
 import { alertStatus, type AlertStatus } from "../notificationAsk";
 
 /**
@@ -52,7 +53,29 @@ export function setOnCall(active: boolean): void {
   onCall = active;
 }
 
-const NOTICE_KINDS: readonly NoticeKind[] = ["finished", "failed", "approval", "question"];
+const NOTICE_KINDS: readonly NoticeKind[] = [
+  "finished",
+  "failed",
+  "approval",
+  "question",
+  "handoff",
+];
+
+/**
+ * Handoffs this app acted on, by the chat's agent id, so the banner that
+ * trails the frame is not shown over the chat it has already opened.
+ */
+const handoffSeenAt = new Map<string, number>();
+
+/** Told by the screen when a `session.handoff` frame arrives. */
+export function noteHandoffSeen(agentSessionId: string): void {
+  const now = Date.now();
+  handoffSeenAt.set(agentSessionId, now);
+  // Bounded without a timer, like `announcedAt`.
+  for (const [id, at] of handoffSeenAt) {
+    if (now - at > HANDOFF_SEEN_MS) handoffSeenAt.delete(id);
+  }
+}
 
 function kindOf(value: unknown): NoticeKind | undefined {
   return NOTICE_KINDS.find((kind) => kind === value);
@@ -133,10 +156,12 @@ Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const data = notification.request.content.data as
       { sessionId?: unknown; local?: unknown; kind?: unknown } | undefined;
+    const handoff = handoffFrom(data);
     const suppressed = duplicatePush({
       local: data?.local === true,
       sessionId: typeof data?.sessionId === "string" ? data.sessionId : undefined,
       kind: kindOf(data?.kind),
+      ...(handoff && { handoffSeenAt: handoffSeenAt.get(handoff.agentSessionId) }),
       openSessionId: onScreenSessionId,
       announcedAt:
         typeof data?.sessionId === "string" ? announcedAt.get(data.sessionId) : undefined,
@@ -385,9 +410,15 @@ export async function notify(notice: Notice): Promise<void> {
 
 /** What the user did with a banner. */
 export interface NotificationChoice {
+  /** The session the banner was about; "" for a handoff that names none. */
   sessionId: string;
   /** Present when they replied inline rather than tapping through. */
   text?: string;
+  /**
+   * A "handed over from your laptop" banner: the chat it names, opened by the
+   * agent's own id, since this phone may never have listed it.
+   */
+  handoff?: Handoff;
 }
 
 function choiceOf(
@@ -396,6 +427,10 @@ function choiceOf(
   const data = response?.notification.request.content.data;
   // A voice push opens a call (`onVoiceRequest`), not a conversation.
   if (voicePushRequest(data)) return undefined;
+  // A handoff opens the chat it names, with or without a session id. It has
+  // no reply box, so there is never text to carry.
+  const handoff = handoffFrom(data);
+  if (handoff) return { sessionId: handoff.sessionId ?? "", handoff };
   const sessionId = data?.sessionId;
   if (typeof sessionId !== "string") return undefined;
   const replied = response?.actionIdentifier === REPLY_ACTION;

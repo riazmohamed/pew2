@@ -6,6 +6,7 @@ import { Daemon } from "./index.js";
 import {
   PushRegistry,
   applyTickets,
+  handoffMessages,
   pushMessages,
   pushVoiceRing,
   relayOrigin,
@@ -161,6 +162,68 @@ describe("pushMessages", () => {
   });
 });
 
+describe("handoffMessages", () => {
+  const registry = new PushRegistry();
+  registry.register("phone", TOKEN, "ios");
+  registry.register("oneplus", "ExponentPushToken[android]", "android");
+  const handoff = {
+    providerId: "ggcoder",
+    agentSessionId: "12345678-aaaa-bbbb-cccc-123456789abc",
+    folder: "pew2",
+    agentName: "OG Coder",
+  };
+
+  it("says where the chat came from, under the project's name", () => {
+    const [message] = handoffMessages(registry, handoff);
+    expect(message?.title).toBe("pew2 · OG Coder");
+    expect(message?.body).toBe("Handed over from your laptop. Tap to carry on here.");
+    expect(message?.priority).toBe("high");
+  });
+
+  it("names the chat by the agent's id, so a tap opens one this phone never listed", () => {
+    const [cold] = handoffMessages(registry, handoff);
+    expect(cold?.data).toEqual({
+      kind: "handoff",
+      providerId: "ggcoder",
+      agentSessionId: "12345678-aaaa-bbbb-cccc-123456789abc",
+    });
+    // And by session too when pew2 holds it live, which is all an older app reads.
+    const [live] = handoffMessages(registry, { ...handoff, sessionId: "ggcoder-abc" });
+    expect(live?.data).toEqual({
+      kind: "handoff",
+      providerId: "ggcoder",
+      agentSessionId: "12345678-aaaa-bbbb-cccc-123456789abc",
+      sessionId: "ggcoder-abc",
+    });
+  });
+
+  it("never carries where the project lives: a push is read by Expo, Apple and Google", () => {
+    const sent = JSON.stringify(
+      handoffMessages(registry, {
+        ...handoff,
+        // Even handed a folder by mistake, only its name may leave.
+        ...({ cwd: "/Users/someone/code/pew2" } as object),
+      }),
+    );
+    expect(sent).not.toContain("/Users/someone");
+    expect(sent).not.toContain("cwd");
+  });
+
+  it("has no reply box and wakes no widget: nothing ended", () => {
+    const [ios, android] = handoffMessages(registry, { ...handoff, badge: 2 });
+    expect(ios?.categoryId).toBeUndefined();
+    expect(ios?.mutableContent).toBeUndefined();
+    expect(ios?.badge).toBe(2);
+    // Android still needs its channel named, or the banner is filed silently.
+    expect(android?.channelId).toBe("agent-turns");
+    expect(ios?.channelId).toBeUndefined();
+  });
+
+  it("sends nothing when no phone has registered", () => {
+    expect(handoffMessages(new PushRegistry(), handoff)).toEqual([]);
+  });
+});
+
 describe("applyTickets", () => {
   it("forgets a token the push service says is gone", () => {
     // Uninstalled app or revoked permission. Continuing to send to it is what
@@ -246,6 +309,60 @@ describe("notifyPhones", () => {
     await Promise.resolve();
     expect(sent.map((m) => m.body)).toEqual(["All done.", "Needs your OK to continue."]);
     expect(sent[0]?.badge).toBe(0);
+  });
+});
+
+describe("notifyHandoff", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("pushes the banner with the badge every other push carries", async () => {
+    const env = { ...process.env, PEW2_HOME: mkdtempSync(join(tmpdir(), "pew2-push-")) };
+    const daemon = new Daemon({ id: "test", name: "test" }, true, env);
+    daemon.pushTargets.register("phone", TOKEN, "ios");
+    const sent: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+      sent.push(...(JSON.parse(String(init?.body)) as Array<Record<string, unknown>>));
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    (daemon as unknown as { sessions: Map<string, Record<string, unknown>> }).sessions.set("a", {
+      cwd: "/work/pew2",
+      providerId: "echo",
+      permissions: new Map([["r1", {}]]),
+    });
+
+    daemon.notifyHandoff({
+      providerId: "ggcoder",
+      agentSessionId: "agent-1",
+      folder: "pew2",
+      agentName: "OG Coder",
+    });
+    await Promise.resolve();
+    expect(sent).toEqual([
+      {
+        to: TOKEN,
+        title: "pew2 · OG Coder",
+        body: "Handed over from your laptop. Tap to carry on here.",
+        data: { kind: "handoff", providerId: "ggcoder", agentSessionId: "agent-1" },
+        sound: "default",
+        badge: 1,
+        priority: "high",
+      },
+    ]);
+  });
+
+  it("sends nothing, and fails nothing, with no phone registered", () => {
+    const env = { ...process.env, PEW2_HOME: mkdtempSync(join(tmpdir(), "pew2-push-")) };
+    const daemon = new Daemon({ id: "test", name: "test" }, true, env);
+    let called = 0;
+    globalThis.fetch = (async () => {
+      called++;
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    daemon.notifyHandoff({ providerId: "ggcoder", agentSessionId: "agent-1" });
+    expect(called).toBe(0);
   });
 });
 

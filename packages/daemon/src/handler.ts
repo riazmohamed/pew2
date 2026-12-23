@@ -270,7 +270,11 @@ export async function handleMessage(raw: string, ctx: HandlerContext): Promise<v
           );
           break;
         }
-        const recorded = await daemon.agentSessionCwd(message.providerId, message.agentSessionId);
+        const recorded =
+          (await daemon.agentSessionCwd(message.providerId, message.agentSessionId)) ??
+          // Handed over from the laptop and too new for the agent's list: the
+          // folder its own file was found in then. Undefined for any other chat.
+          daemon.handedOverCwd(message.providerId, message.agentSessionId);
         // Only asked when the agent had no record: checking a path also files it
         // as a project this client has opened, and the one it sent here is not
         // the one being opened.
@@ -506,6 +510,38 @@ export async function handleMessage(raw: string, ctx: HandlerContext): Promise<v
           requestId: message.requestId,
           ok: result.ok,
           ...(result.message && { message: result.message }),
+        });
+        break;
+      }
+
+      case "desk.handoff": {
+        // From the laptop (`pew2 handoff`, which OG Coder's `/phone` runs), and
+        // replied to it alone; the phones hear `session.handoff`. The folder is
+        // the agent's own record for the chat, never just the one named.
+        const folder = await daemon.handoffCwd(
+          message.providerId,
+          message.agentSessionId,
+          message.cwd,
+        );
+        const result = folder
+          ? await daemon.handoff({
+              providerId: message.providerId,
+              agentSessionId: message.agentSessionId,
+              cwd: folder,
+              ...(message.pid !== undefined && { pid: message.pid }),
+            })
+          : {
+              ok: false,
+              message:
+                "pew2 can't find that chat in this folder. Send it a message first, then try again.",
+            };
+        if (!folder)
+          console.log(`[handoff] ${message.agentSessionId}: not found in the folder named`);
+        reply({
+          t: "desk.handedOff",
+          requestId: message.requestId,
+          ok: result.ok,
+          message: result.message,
         });
         break;
       }

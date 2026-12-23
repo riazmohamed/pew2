@@ -4,8 +4,9 @@
  * A phone driving an agent is "using the Mac", but nothing on the Mac sees a
  * keystroke, so the OS idle timer fires mid-turn and the whole pipeline pauses
  * until someone opens the lid. This holds a sleep assertion only while there is
- * a reason to: a turn running, a permission waiting, or a client active in the
- * last ten minutes. Locking the screen is not sleep and never needed this.
+ * a reason to: a turn running, a permission waiting, a client active in the
+ * last ten minutes, or a chat handed to the phone and not yet picked up at the
+ * laptop again. Locking the screen is not sleep and never needed this.
  *
  * The assertion is a child process (`caffeinate`, `systemd-inhibit`), never a
  * system setting: when the child dies the assertion goes with it, and on macOS
@@ -23,6 +24,13 @@ import { writeFileAtomic } from "./atomic-file.js";
 export const ACTIVITY_WINDOW_MS = 10 * 60 * 1000;
 /** How often the pref and the activity window are re-checked. */
 export const TICK_MS = 30 * 1000;
+/**
+ * The longest a handoff alone keeps the machine awake. Handing a chat to the
+ * phone means walking away from the laptop, often for hours and with nothing
+ * running, so the ten-minute window is the wrong length; for ever is too,
+ * since a forgotten handoff would then never let the machine sleep again.
+ */
+export const HANDOFF_HOLD_MS = 24 * 60 * 60 * 1000;
 
 export interface AwakeInputs {
   enabled: boolean;
@@ -31,6 +39,11 @@ export interface AwakeInputs {
   permissionPending: boolean;
   /** Last client frame, epoch ms. */
   lastClientAt?: number;
+  /**
+   * A chat was handed to the phone and has not been used at the laptop since:
+   * hold until this time, epoch ms. Undefined: no handoff is outstanding.
+   */
+  handoffUntil?: number;
   now: number;
 }
 
@@ -41,6 +54,9 @@ export function holdReason(inputs: AwakeInputs): string | undefined {
   if (inputs.permissionPending) return "permission pending";
   if (inputs.lastClientAt !== undefined && inputs.now - inputs.lastClientAt < ACTIVITY_WINDOW_MS) {
     return "client active";
+  }
+  if (inputs.handoffUntil !== undefined && inputs.now < inputs.handoffUntil) {
+    return "handed to phone";
   }
   return undefined;
 }
@@ -133,7 +149,12 @@ export type AwakeSpawn = (command: string, args: string[]) => AwakeChild;
 
 export interface KeepAwakeOptions {
   platform: AwakePlatform;
-  state: () => { working: boolean; permissionPending: boolean; lastClientAt?: number };
+  state: () => {
+    working: boolean;
+    permissionPending: boolean;
+    lastClientAt?: number;
+    handoffUntil?: number;
+  };
   readEnabled: () => Promise<boolean>;
   writeEnabled: (enabled: boolean) => Promise<void>;
   /** Called when supported/enabled/active changes. */

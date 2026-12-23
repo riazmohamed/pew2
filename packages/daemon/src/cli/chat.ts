@@ -22,6 +22,8 @@ import {
   backoffMs,
   chatDeviceId,
   chatSocketUrl,
+  helloFrame,
+  readInbound,
   draftApplies,
   draftIsActivity,
   permissionView,
@@ -1031,39 +1033,22 @@ export async function cmdChat(argv: string[]): Promise<number> {
     }
     socket = ws;
     ws.onopen = () => {
-      ws.send(
-        JSON.stringify({
-          t: "hello",
-          wire: wire.WIRE_VERSION,
-          role: "app",
-          deviceId: ownId,
-          proof: channel!.proof(ownId),
-          cursors,
-        }),
-      );
+      ws.send(JSON.stringify(helloFrame(channel!, ownId, cursors)));
       joined = true;
       attempt = 0;
       // Asked again on every connection: what a provider offers can change.
       capabilitiesAsked.clear();
     };
     ws.onmessage = (event) => {
-      if (generation !== socketGeneration || typeof event.data !== "string") return;
-      let raw: { t?: string; code?: string; message?: string };
-      try {
-        raw = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (raw.t === "error") {
+      if (generation !== socketGeneration) return;
+      const inbound = readInbound(channel, event.data);
+      if (inbound?.kind === "refused") {
         // Cleartext: refusals that stop the channel. Fatal, not retried.
-        screen.print(red(raw.message ?? raw.code ?? "refused"));
+        screen.print(red(inbound.message));
         quit(1);
         return;
       }
-      if (raw.t !== "e") return;
-      const opened = channel?.open(raw);
-      if (opened && typeof opened === "object")
-        dispatch(opened as { t?: string } & Record<string, unknown>);
+      if (inbound?.kind === "frame") dispatch(inbound.frame);
     };
     ws.onclose = () => {
       if (generation !== socketGeneration || quitting) return;

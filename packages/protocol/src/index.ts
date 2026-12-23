@@ -12,6 +12,7 @@ export {
   noticeTitle,
   noticeBody,
   endsTurn,
+  HANDOFF_BODY,
   type NoticeKind,
   type NoticeOrigin,
 } from "./notice.js";

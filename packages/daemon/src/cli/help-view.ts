@@ -41,6 +41,11 @@ export const HELP_GROUPS: Group[] = [
       { command: "pew2 doctor [--json]", note: "What is wrong, and the command that fixes it" },
       { command: "pew2 chat [--here]", note: "Open a window that types live with the phone" },
       {
+        command: "pew2 handoff --session <id>",
+        note: "Send a chat from this computer to the phone",
+        flags: [["--pid <n>", "It is still replying in that process: shown live first"]],
+      },
+      {
         command: "pew2 awake [on|off|status]",
         note: "Keep this machine from idle-sleeping while in use",
       },

@@ -142,7 +142,14 @@ export interface MirrorCallbacks {
   /** A user message typed into the window (or sent from the phone). */
   onUserMessage: (text: string) => void;
   onTurnStart: () => void;
-  onTurnEnd: () => void;
+  /**
+   * The turn ended. `"settled"` when nothing in the file said so: a user
+   * message was followed by quiet and no model call's metric, which is how a
+   * turn stopped before its first call looks, and also how a slow first call
+   * looks once OG Coder saves the prompt as it is sent. A caller that can see
+   * the window is still busy should not take that one as an end.
+   */
+  onTurnEnd: (how?: "settled") => void;
 }
 
 interface Header {
@@ -306,6 +313,8 @@ export class GgCoderMirror {
   private expectedEcho: string[] = [];
   /** Pending end of a turn: fires once the file has been quiet a moment. */
   private endTimer?: NodeJS.Timeout;
+  /** The pending end is a guess from quiet alone, not from a final metric. */
+  private endGuess = false;
 
   constructor(
     private readonly options: {
@@ -327,20 +336,24 @@ export class GgCoderMirror {
     this.followId = options.agentSessionId;
   }
 
-  private scheduleEnd(quietMs = this.options.turnEndQuietMs ?? 800): void {
+  private scheduleEnd(quietMs = this.options.turnEndQuietMs ?? 800, guess = false): void {
     if (this.endTimer) clearTimeout(this.endTimer);
-    this.endTimer = setTimeout(() => this.endTurn(), quietMs);
+    this.endGuess = guess;
+    this.endTimer = setTimeout(() => this.endTurn(guess), quietMs);
     this.endTimer.unref?.();
   }
 
   private cancelEnd(): void {
     if (this.endTimer) clearTimeout(this.endTimer);
     this.endTimer = undefined;
+    this.endGuess = false;
   }
 
-  private endTurn(): void {
+  private endTurn(guess = false): void {
     this.cancelEnd();
-    if (!this.stopped) this.options.callbacks.onTurnEnd();
+    if (this.stopped) return;
+    if (guess) this.options.callbacks.onTurnEnd("settled");
+    else this.options.callbacks.onTurnEnd();
   }
 
   /**
@@ -561,8 +574,9 @@ export class GgCoderMirror {
       }
       return;
     }
-    // More of the turn arrived: a pending end waits for it to settle.
-    if (this.endTimer) this.scheduleEnd();
+    // More of the turn arrived: a pending end waits for it to settle, and
+    // stays the kind of end it was.
+    if (this.endTimer) this.scheduleEnd(undefined, this.endGuess);
     if (entry.type !== "message" || !entry.message) return;
     const message = entry.message;
     if (!isTranscriptMessage(message)) return;
@@ -586,7 +600,7 @@ export class GgCoderMirror {
         this.expectedEcho.splice(echoed, 1);
         if (!ending) {
           callbacks.onTurnStart();
-          this.scheduleEnd(this.options.batchSettleMs ?? 5_000);
+          this.scheduleEnd(this.options.batchSettleMs ?? 5_000, true);
         }
         return;
       }
@@ -597,7 +611,7 @@ export class GgCoderMirror {
         callbacks.onTurnStart();
         // Written with the turn's last batch, so the end may already be in
         // the file: it is settled by the quiet check, not left open forever.
-        this.scheduleEnd(this.options.batchSettleMs ?? 5_000);
+        this.scheduleEnd(this.options.batchSettleMs ?? 5_000, true);
       }
       return;
     }

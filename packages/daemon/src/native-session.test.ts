@@ -846,3 +846,27 @@ test("a native turn's start and end reach the call (lanes and call-me-when-done)
   expect(touched).toBe(2);
   daemon.closeAll();
 });
+
+test("a handed-over chat in OG Coder's window: typing there again ends the awake hold", async () => {
+  const rig = await handoverRig();
+  const { daemon, sent, send, desk } = rig;
+  await send({ t: "desk.open", requestId: "r1", sessionId: "ggcoder-old", target: "native" });
+  const id: string = sent.find((m) => m.t === "session.started").sessionId;
+  // `/phone` typed in a window the phone opened: the mirror is the chat, nothing new starts.
+  const result = await daemon.handoff({
+    providerId: "ggcoder",
+    agentSessionId: AGENT_ID,
+    cwd: CWD,
+  });
+  expect(result).toMatchObject({ ok: true, sessionId: id });
+  expect(sent.filter((m) => m.t === "session.started")).toHaveLength(1);
+  expect(sent.findLast((m) => m.t === "session.handoff")).toMatchObject({ sessionId: id });
+  expect(daemon.handoffUntil()).toBeDefined();
+
+  // An empty input read off the screen is nobody typing.
+  await Bun.sleep(80);
+  expect(daemon.handoffUntil()).toBeDefined();
+  desk.input = "back at my desk";
+  await until(() => daemon.handoffUntil() === undefined, "the hold to end");
+  daemon.closeAll();
+});

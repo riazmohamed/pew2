@@ -92,8 +92,9 @@ describe("handoffTarget", () => {
       id: `agent:ggcoder:${AGENT}`,
       providerId: "ggcoder",
       agentSessionId: AGENT,
-      // Something to read while it loads.
-      title: "api",
+      // The untitled word, so the chat's first prompt becomes its title once
+      // the history loads. Any other placeholder would stick as the title.
+      title: "New conversation",
       cwd: CWD,
     });
     // From a banner: no folder, so the daemon supplies it. Still opens.
@@ -101,7 +102,7 @@ describe("handoffTarget", () => {
       id: `agent:ggcoder:${AGENT}`,
       providerId: "ggcoder",
       agentSessionId: AGENT,
-      title: "From your laptop",
+      title: "New conversation",
     });
   });
 

@@ -13,7 +13,6 @@
  * `bun test`. `ui/notifier.ts` and `Pew2Screen.tsx` bind them.
  */
 import { agentSessionKey } from "./agentHistory";
-import { folderName } from "./projectFolder";
 import { matchesRestore, restoreTarget, type RestoreTarget } from "./restoreState";
 import type { Session } from "./daemonTypes";
 
@@ -34,6 +33,9 @@ export interface Handoff {
  * banner is news again (a second press at the laptop).
  */
 export const HANDOFF_SEEN_MS = 60_000;
+
+/** What `daemonReducer` and `replayFold` call a chat that has no title yet. */
+export const UNTITLED = "New conversation";
 
 const text = (value: unknown) =>
   typeof value === "string" && value.length > 0 ? value : undefined;
@@ -107,8 +109,11 @@ export function handoffTarget(handoff: Handoff, view: HandoffView): RestoreTarge
     id: agentSessionKey(handoff.providerId, handoff.agentSessionId),
     providerId: handoff.providerId,
     agentSessionId: handoff.agentSessionId,
-    // Shown while it loads; the chat's own title replaces it once it has.
-    title: folderName(handoff.cwd) ?? "From your laptop",
+    // The app's word for a chat with no title yet, and it has to be exactly
+    // that: a reopened chat's row takes this title, and only this one is
+    // replaced by the chat's first prompt once its history loads. A folder
+    // name here stayed as the chat's title for good (seen on the OnePlus, 23 Dec).
+    title: UNTITLED,
     ...(handoff.cwd && { cwd: handoff.cwd }),
   };
 }

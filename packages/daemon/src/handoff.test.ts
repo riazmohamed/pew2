@@ -200,6 +200,33 @@ test("a terminal still replying is shown live and read-only, then let go when it
   daemon.closeAll();
 });
 
+test("the phone's own reopen of a watched chat still shows it working", async () => {
+  // What the app does with `session.handoff`: it reopens the chat, and the
+  // daemon files the watch under a new id. Seen on the OnePlus (23 Dec): the
+  // new id arrived with no running flag, so the phone said "Ready" for the
+  // whole of the laptop's reply.
+  const { daemon, sent, send, conversation } = await rig();
+  const first = (await daemon.handoff({ ...conversation, pid: PID })).sessionId!;
+  const before = sent.length;
+  await send({ t: "session.resume", ...conversation });
+  const reopened = await until(
+    () => sent.slice(before).find((m) => m.t === "session.started"),
+    "the reopened watch",
+  );
+  expect(reopened.sessionId).not.toBe(first);
+  expect(reopened).toMatchObject({ resumed: true, agentSessionId: AGENT_ID });
+  expect(daemon.sessionView(reopened.sessionId)?.working).toBe(true);
+  const after = sent.slice(sent.indexOf(reopened) + 1);
+  expect(
+    after.some(
+      (m) => m.t === "session.replay" && m.sessionId === reopened.sessionId && m.working === true,
+    ),
+  ).toBe(true);
+  // Still one mirror, and still read-only.
+  expect(sent.findLast((m) => m.t === "providers").activeSessions).toEqual([reopened.sessionId]);
+  daemon.closeAll();
+});
+
 test("a slow first step does not read as the reply ending while the terminal still runs", async () => {
   const { daemon, sent, file, state, conversation } = await rig();
   const { sessionId: id } = await daemon.handoff({ ...conversation, pid: PID });

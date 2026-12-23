@@ -2628,6 +2628,10 @@ export class Daemon extends DaemonConnectSession {
     });
     this.markStreaming(log.sessionId);
     this.finishStreaming(log.sessionId);
+    // A reply still running in the window is running under the new id too. A
+    // phone reads a session it has just been introduced to as idle, so a chat
+    // reopened (or handed over) mid-reply said "Ready" while it worked (23 Dec).
+    if (session.working) this.sendWorking(log.sessionId);
     this.send({
       t: "session.config",
       sessionId: log.sessionId,
@@ -2857,12 +2861,19 @@ export class Daemon extends DaemonConnectSession {
     this.touchBoard();
     // Tell the phones. A turn started at the desk sends no prompt through
     // pew2 and, until its first step is written, no event either, so the
-    // phone said "Ready" while the window worked (17 Dec). This is the
-    // reconnect catch-up's running flag, which every app already reads;
-    // the absent `permissions`/`queued`/`asks` leave those as they are.
+    // phone said "Ready" while the window worked (17 Dec).
+    this.sendWorking(session.log.sessionId);
+  }
+
+  /**
+   * Say a session is mid-reply, with nothing else: the reconnect catch-up's
+   * running flag, which every app already reads. The absent
+   * `permissions`/`queued`/`asks` leave those as they are.
+   */
+  private sendWorking(sessionId: string) {
     this.send({
       t: "session.replay",
-      sessionId: session.log.sessionId,
+      sessionId,
       events: [],
       complete: true,
       catchUp: true,

@@ -67,9 +67,10 @@ app. Done.
 You do not need Node, Bun, Docker, a GitHub account or a copy of this repo. It is
 one file that runs on its own.
 
-On macOS it also sets itself to start again after a reboot. On Windows and Linux
-that part is not built yet, so you start it yourself after restarting. Everything
-else is identical.
+It also sets itself to start again after a reboot. On macOS and Windows that
+happens when you sign in. On Linux it needs systemd, and staying up after you log
+out needs lingering: pew2 tries to turn that on, and shows you the command to run
+if your system refuses.
 
 > Want to read the script before you run it? Sensible.
 > [install.sh](install.sh) and [install.ps1](install.ps1) are short on purpose.
@@ -288,8 +289,8 @@ Being straight with you:
 1. **No forward secrecy, no per-device revocation.** One key lasts the life of a
    pairing, so a key leaked tomorrow decrypts traffic captured today, and
    removing one device means re-pairing all of them.
-2. **Autostart is macOS only.** On Windows and Linux the daemon does not come
-   back by itself after a reboot yet.
+2. **Autostart waits for you to sign in on macOS and Windows.** After a reboot,
+   your phone cannot reach the computer until then. On Linux it needs systemd.
 3. **`pty` transport is reserved but unimplemented.** `verify` skips it.
 
 ---

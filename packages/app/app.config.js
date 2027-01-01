@@ -49,9 +49,63 @@ function localIdentity() {
   }
 }
 
+/**
+ * A second app beside the first on one Android phone, paired with another
+ * computer. Android keeps apps apart by package, so its own package is what
+ * gives it its own pairing and chats; the name, icon and link scheme are how a
+ * person and the OS tell them apart. Build it with `PEW2_APP=hq`.
+ */
+const VARIANTS = {
+  hq: { name: "pew2 HQ", scheme: "pew2hq", suffix: ".hq", assets: "./assets/hq" },
+};
+
+function withVariant(expo) {
+  const id = process.env.PEW2_APP;
+  if (!id) return expo;
+  const variant = Object.hasOwn(VARIANTS, id) ? VARIANTS[id] : undefined;
+  // A typo must not quietly build the everyday app over the one on the phone.
+  if (!variant) throw new Error(`Unknown PEW2_APP "${id}". Known: ${Object.keys(VARIANTS)}`);
+  const { name, scheme, suffix, assets } = variant;
+  return {
+    ...expo,
+    name,
+    scheme,
+    icon: `${assets}/icon.png`,
+    // Android only for now. The id still differs here so that an iOS build
+    // could never install over the everyday app.
+    ios: { ...expo.ios, bundleIdentifier: `${expo.ios.bundleIdentifier}${suffix}` },
+    android: {
+      ...expo.android,
+      package: `${expo.android.package}${suffix}`,
+      adaptiveIcon: {
+        ...expo.android.adaptiveIcon,
+        foregroundImage: `${assets}/android-icon-foreground.png`,
+      },
+    },
+    plugins: expo.plugins.map((plugin) =>
+      Array.isArray(plugin) && plugin[0] === "expo-splash-screen"
+        ? [plugin[0], { ...plugin[1], image: `${assets}/splash-icon.png` }]
+        : plugin,
+    ),
+  };
+}
+
+/** Whether a Firebase file knows this package. The Android build fails on one that does not. */
+function firebaseCovers(file, packageName) {
+  if (!fs.existsSync(file)) return false;
+  // The everyday build keeps taking the file as it is, so a bad one still fails loudly.
+  if (!process.env.PEW2_APP) return true;
+  const { client = [] } = JSON.parse(fs.readFileSync(file, "utf8"));
+  const covered = client.some(
+    (app) => app.client_info?.android_client_info?.package_name === packageName,
+  );
+  if (!covered) console.warn(`No Firebase app for ${packageName}: alerts need the app open.`);
+  return covered;
+}
+
 /** Built on what Expo read from `app.json` (`config`), so the two never disagree. */
 module.exports = ({ config }) => {
-  const expo = withoutNotes(config);
+  const expo = withVariant(withoutNotes(config));
   // Expo marks the config it passed in with a hidden symbol, and checks it
   // came back (that this file builds on `app.json`, not beside it). The
   // marker is a symbol, so `withoutNotes` never copied it: carry it over.
@@ -64,7 +118,7 @@ module.exports = ({ config }) => {
   // one person's Firebase project, so it is gitignored like eas-project.json
   // and only used where it exists; without it the build is what it was.
   const googleServices = path.join(__dirname, "google-services.json");
-  const android = fs.existsSync(googleServices)
+  const android = firebaseCovers(googleServices, expo.android.package)
     ? { android: { ...expo.android, googleServicesFile: "./google-services.json" } }
     : {};
 

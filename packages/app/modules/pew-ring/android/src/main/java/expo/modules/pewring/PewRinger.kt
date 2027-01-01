@@ -259,8 +259,11 @@ object PewRinger {
       .appendQueryParameter("ring", ring.ringId)
       .apply { ring.focus?.let { appendQueryParameter("focus", it) } }
       .build()
+    // By component, not by scheme: a second app on the phone (PEW2_APP) claims a different one.
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
     val intent = Intent(Intent.ACTION_VIEW, uri)
       .setPackage(context.packageName)
+      .setComponent(launch?.component)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     return PendingIntent.getActivity(
       context,

@@ -53,7 +53,9 @@ function localIdentity() {
  * A second app beside the first on one Android phone, paired with another
  * computer. Android keeps apps apart by package, so its own package is what
  * gives it its own pairing and chats; the name, icon and link scheme are how a
- * person and the OS tell them apart. Build it with `PEW2_APP=hq`.
+ * person and the OS tell them apart. Set `PEW2_APP=hq` and always start with
+ * `npx expo prebuild --platform android --clean`: a prebuild over the other
+ * app's `android/` keeps its link scheme too, and each would open the other.
  */
 const VARIANTS = {
   hq: { name: "pew2 HQ", scheme: "pew2hq", suffix: ".hq", assets: "./assets/hq" },
@@ -80,6 +82,8 @@ function withVariant(expo) {
       adaptiveIcon: {
         ...expo.android.adaptiveIcon,
         foregroundImage: `${assets}/android-icon-foreground.png`,
+        // A themed icon is one flat shape, identical in both apps.
+        monochromeImage: undefined,
       },
     },
     plugins: expo.plugins.map((plugin) =>
@@ -129,3 +133,5 @@ module.exports = ({ config }) => {
     ...(projectId ? { extra: { ...expo.extra, eas: { ...expo.extra?.eas, projectId } } } : {}),
   };
 };
+
+module.exports.firebaseCovers = firebaseCovers;

@@ -1,9 +1,10 @@
 import { Easing } from "react-native";
+import { brand } from "./brand";
 import { DUR, EASE } from "./motion";
 import { approvalActionColors, fallbackGlassTokens } from "./materialTokens";
 
 /**
- * Design tokens.
+ * Design tokens. The colours that tell the two apps apart come from `brand.ts`.
  *
  * Near-black canvas with two raised greys. Agent output is read for long
  * stretches, often one-handed and at night, so the canvas recedes and every
@@ -25,34 +26,34 @@ import { approvalActionColors, fallbackGlassTokens } from "./materialTokens";
 export const theme = {
   color: {
     /** Conversation canvas. The upper plane, and the darker of the two. */
-    bg: "#0a0a0c",
+    bg: brand.color.bg,
     /** Drawer canvas. The lower plane, revealed as the conversation slides. */
-    drawer: "#141519",
+    drawer: brand.color.drawer,
     /** Resting control: chips, composer. */
-    surface: "#141519",
+    surface: brand.color.surface,
     /** Raised control: top bar pills, sheets. */
-    surfaceRaised: "#1c1e23",
+    surfaceRaised: brand.color.surfaceRaised,
     /** Pressed feedback for any surface. */
-    surfacePressed: "#24262c",
-    border: "#2a2c33",
+    surfacePressed: brand.color.surfacePressed,
+    border: brand.color.border,
     /** Inline code: a faint lift on any surface, so a line full of names stays text. */
     codeTint: "rgba(255,255,255,0.06)",
 
-    text: "#f2f3f7",
-    textDim: "#9a9ba5",
-    textFaint: "#90919c",
+    text: brand.color.text,
+    textDim: brand.color.textDim,
+    textFaint: brand.color.textFaint,
     /** Icon glyphs on a glass control. Sampled from the reference. */
-    glyph: "#c8c9d2",
+    glyph: brand.color.glyph,
     /** Placeholder text inside the composer. */
-    placeholder: "#90919c",
+    placeholder: brand.color.textFaint,
 
-    accent: "#b0b6ff",
+    accent: brand.color.accent,
     /**
      * The accent at control-fill strength, for a button that is *on* rather
      * than merely tappable — the mic while it is listening. Opaque rather than
      * a transparency, so it reads the same over glass as over a flat surface.
      */
-    accentSoft: "#262a4d",
+    accentSoft: brand.color.accentSoft,
     success: "#7fe89a",
     /**
      * Needs a look, not broken: an interrupted goal, a check that is due.
@@ -62,19 +63,19 @@ export const theme = {
     danger: "#ff6b60",
     thought: "#ff8fd0",
     /** Neutral orb base, used when a provider declares no colour. */
-    orb: "#b0b6ff",
+    orb: brand.color.accent,
     /** Ink on an accent fill. */
-    onAccent: "#0c0e26",
+    onAccent: brand.color.onAccent,
   },
 
   /** Libraries.dev Beam composer: opaque card, quiet inset pills. */
   composer: {
     radius: 20,
-    fill: "#141519",
-    border: "#3a3c44",
-    chip: "#1c1e23",
-    ink: "#c8c9d2",
-    placeholder: "#9a9ba5",
+    fill: brand.color.surface,
+    border: brand.composerBorder,
+    chip: brand.color.surfaceRaised,
+    ink: brand.color.glyph,
+    placeholder: brand.color.textDim,
   },
 
   /**
@@ -84,16 +85,16 @@ export const theme = {
    */
   stage: {
     /** Dashed rules and resting card outlines. 3.4:1 on bg: decoration, not text. */
-    dash: "#34363e",
+    dash: brand.stage.dash,
     /** Terminal sheet header strip. */
-    strip: "#121317",
+    strip: brand.stage.strip,
     /** Canvas dot grid: spacing, dot radius, dot colour. */
     grid: 14,
     gridDot: 1,
-    gridColor: "rgba(255,255,255,0.055)",
+    gridColor: brand.stage.gridColor,
     /** Strip/ticker texture: a finer grid. */
     fine: 5,
-    fineColor: "rgba(255,255,255,0.06)",
+    fineColor: brand.stage.fineColor,
     /** LED label type. */
     ledSize: 11,
     ledSpacing: 1.6,

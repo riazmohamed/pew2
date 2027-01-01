@@ -29,6 +29,8 @@ import * as Clipboard from "expo-clipboard";
 import { theme } from "../theme";
 import { text } from "../appStyles";
 import { haptics } from "./haptics";
+import { brand } from "../brand";
+import { BrandOrbit } from "./BrandOrbit";
 import { Pew } from "../pew/Pew";
 import { PEW_BODY_CY, type PewMood } from "../pew/engine";
 import { pewInk } from "../pew/palette";
@@ -254,18 +256,20 @@ export function Onboarding({ step, repair, onNext, onBack, onPaired, onDevGo }: 
         {step === "alerts" ? <AlertsScene ms={ms} /> : null}
         {step === "install" ? <InstallScene ms={ms} color={ink} /> : null}
         <Animated.View style={[styles.pewSpot, pewStyle]} pointerEvents={ownPew ? "none" : "auto"}>
-          <Pew
-            size={pew}
-            mood={mood}
-            color={ink}
-            interactive
-            onPress={() => setPoked(true)}
-            onHold={(phase) => {
-              setHolding(phase === "start");
-              if (phase === "end") setPoked(true);
-            }}
-            accessibilityLabel="Pew"
-          />
+          <BrandOrbit size={pew} mood={mood}>
+            <Pew
+              size={pew}
+              mood={mood}
+              color={ink}
+              interactive
+              onPress={() => setPoked(true)}
+              onHold={(phase) => {
+                setHolding(phase === "start");
+                if (phase === "end") setPoked(true);
+              }}
+              accessibilityLabel="Pew"
+            />
+          </BrandOrbit>
         </Animated.View>
         {step === "voice" ? <VoiceScene userSpeaking={voice.userSpeaking} color={ink} /> : null}
         {step === "pair" ? (
@@ -403,7 +407,7 @@ function Page({
   switch (step) {
     case "welcome":
       return part === "words" ? (
-        <Copy title="pew2" line="Your coding agents, in your pocket." />
+        <Copy title={brand.wordmark} line="Your coding agents, in your pocket." />
       ) : (
         <Actions>
           <StageButton color={CORAL} feel="chosen" label="Get started" onPress={onNext} />
@@ -554,7 +558,7 @@ function InstallPage({ onNext, part }: { onNext: () => void; part: "words" | "ac
   if (part === "words") {
     return (
       <>
-        <Copy title="Install on your computer" line="Run these in a terminal, in order." />
+        <Copy title={brand.install.title} line={brand.install.line} />
         {/* One code block, a row per command, each with its own Copy. */}
         <View style={[CODE.container, styles.commands]}>
           <Command text={INSTALL_COMMAND} shown={INSTALL_SHOWN} />

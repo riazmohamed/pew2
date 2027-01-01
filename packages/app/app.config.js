@@ -58,7 +58,13 @@ function localIdentity() {
  * app's `android/` keeps its link scheme too, and each would open the other.
  */
 const VARIANTS = {
-  hq: { name: "pew2 HQ", scheme: "pew2hq", suffix: ".hq", assets: "./assets/hq" },
+  hq: {
+    name: "pew2 HQ",
+    scheme: "pew2hq",
+    suffix: ".hq",
+    assets: "./assets/hq",
+    canvas: "#061125",
+  },
 };
 
 function withVariant(expo) {
@@ -67,7 +73,7 @@ function withVariant(expo) {
   const variant = Object.hasOwn(VARIANTS, id) ? VARIANTS[id] : undefined;
   // A typo must not quietly build the everyday app over the one on the phone.
   if (!variant) throw new Error(`Unknown PEW2_APP "${id}". Known: ${Object.keys(VARIANTS)}`);
-  const { name, scheme, suffix, assets } = variant;
+  const { name, scheme, suffix, assets, canvas } = variant;
   return {
     ...expo,
     name,
@@ -81,6 +87,7 @@ function withVariant(expo) {
       package: `${expo.android.package}${suffix}`,
       adaptiveIcon: {
         ...expo.android.adaptiveIcon,
+        backgroundColor: canvas,
         foregroundImage: `${assets}/android-icon-foreground.png`,
         // A themed icon is one flat shape, identical in both apps.
         monochromeImage: undefined,
@@ -88,7 +95,7 @@ function withVariant(expo) {
     },
     plugins: expo.plugins.map((plugin) =>
       Array.isArray(plugin) && plugin[0] === "expo-splash-screen"
-        ? [plugin[0], { ...plugin[1], image: `${assets}/splash-icon.png` }]
+        ? [plugin[0], { ...plugin[1], image: `${assets}/splash-icon.png`, backgroundColor: canvas }]
         : plugin,
     ),
   };

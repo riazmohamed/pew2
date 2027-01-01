@@ -16,6 +16,7 @@ import Reanimated, {
 import { theme } from "../theme";
 import { lastActiveLabel } from "../ggState";
 import { Dissolve } from "./motion/Dissolve";
+import { BrandOrbit } from "./BrandOrbit";
 import { Pew } from "../pew/Pew";
 import { homeMood, pewInk } from "../pew/palette";
 import type { PewMood } from "../pew/engine";
@@ -118,17 +119,19 @@ export function HomeGreeting({
       <Reanimated.View style={[styles.spot, pewStyle]}>
         <AgentGlow color={ink} size={GLOW} />
         <Dissolve>
-          <Pew
-            // Holds its pose while the keyboard slides, so the composer gets
-            // every frame to track it.
-            holdWhile={typing}
-            size={HERO}
-            mood={mood}
-            color={color}
-            interactive
-            onPress={onPressPew}
-            accessibilityLabel={onPressPew ? "Switch agent" : undefined}
-          />
+          <BrandOrbit size={HERO} mood={mood}>
+            <Pew
+              // Holds its pose while the keyboard slides, so the composer gets
+              // every frame to track it.
+              holdWhile={typing}
+              size={HERO}
+              mood={mood}
+              color={color}
+              interactive
+              onPress={onPressPew}
+              accessibilityLabel={onPressPew ? "Switch agent" : undefined}
+            />
+          </BrandOrbit>
         </Dissolve>
       </Reanimated.View>
       <Reanimated.View

@@ -1,10 +1,12 @@
+import { brand } from "./brand";
+
 export const fallbackGlassTokens = {
   control: {
-    fill: "rgba(20,21,25,0.72)",
+    fill: brand.glass.control,
     rim: "rgba(255,255,255,0.36)",
   },
   raised: {
-    fill: "rgba(28,30,35,0.82)",
+    fill: brand.glass.raised,
     rim: "rgba(255,255,255,0.42)",
   },
   fillActive: "rgba(255,255,255,0.16)",
@@ -13,9 +15,9 @@ export const fallbackGlassTokens = {
 } as const;
 
 export const approvalActionColors = {
-  allowFill: "#b0b6ff",
-  allowText: "#0c0e26",
-  rejectFill: "#1c1e23",
-  rejectRim: "#9a9ba5",
-  rejectText: "#f2f3f7",
+  allowFill: brand.color.accent,
+  allowText: brand.color.onAccent,
+  rejectFill: brand.color.surfaceRaised,
+  rejectRim: brand.color.textDim,
+  rejectText: brand.color.text,
 } as const;

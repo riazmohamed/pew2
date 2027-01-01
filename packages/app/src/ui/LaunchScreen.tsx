@@ -19,6 +19,7 @@ import { useReducedMotion } from "./useReducedMotion";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { theme } from "../theme";
 import { haptics } from "./haptics";
+import { BrandOrbit } from "./BrandOrbit";
 import { Pew } from "../pew/Pew";
 import type { PewMood } from "../pew/engine";
 import { StageButton } from "./stage/StageButton";
@@ -97,14 +98,16 @@ export function LaunchScreen({ onConnect }: Props) {
       </View>
 
       <View style={styles.centre}>
-        <Pew
-          size={260}
-          mood={mood}
-          interactive
-          onPress={awake ? () => haptics.poke() : wake}
-          accessibilityLabel={awake ? "Pew" : "Pew is asleep. Tap to wake Pew"}
-          style={styles.pew}
-        />
+        <BrandOrbit size={260} mood={mood}>
+          <Pew
+            size={260}
+            mood={mood}
+            interactive
+            onPress={awake ? () => haptics.poke() : wake}
+            accessibilityLabel={awake ? "Pew" : "Pew is asleep. Tap to wake Pew"}
+            style={styles.pew}
+          />
+        </BrandOrbit>
         {!awake ? (
           <Animated.View style={blinkStyle}>
             <Led tone="dim">Tap to wake Pew</Led>

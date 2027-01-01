@@ -23,6 +23,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useReducedMotion } from "./useReducedMotion";
+import { brand } from "../brand";
 import { theme } from "../theme";
 import { text } from "../appStyles";
 import { Pew } from "../pew/Pew";
@@ -220,8 +221,8 @@ export function QrScanner({ visible, onClose, onScan, error, busy }: Props) {
 
 const RETICLE = 240;
 const CORNER = 44;
-/** Stage's coral for the viewfinder: no theme token, local to the scanner. */
-const CORAL = "#ff7a66";
+/** The viewfinder: the brand's own colour, coral in the everyday app. */
+const CORAL = brand.scanner;
 
 function Corner({ at, color }: { at: "tl" | "tr" | "bl" | "br"; color: string }) {
   const top = at[0] === "t";

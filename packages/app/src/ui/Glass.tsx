@@ -11,6 +11,7 @@ import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "reac
 import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
+import { brand } from "../brand";
 import { theme } from "../theme";
 import { useReduceTransparency } from "./accessibilityState";
 
@@ -71,8 +72,8 @@ const BLUR_HIGHLIGHT: Record<"control" | "raised", readonly [string, string, str
   control: ["rgba(255,255,255,0.14)", "rgba(255,255,255,0.035)", "rgba(255,255,255,0)"],
 };
 const ACCESSIBLE_FILL: Record<"control" | "raised", string> = {
-  raised: "rgba(47,47,52,0.98)",
-  control: "rgba(35,35,39,0.96)",
+  raised: brand.glass.solidRaised,
+  control: brand.glass.solidControl,
 };
 const HIGHLIGHT_LOCATIONS = [0, 0.42, 1] as const;
 const HIGHLIGHT_START = { x: 0, y: 0 } as const;

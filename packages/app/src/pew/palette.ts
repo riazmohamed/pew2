@@ -6,17 +6,11 @@
  * out here so a new agent needs no artwork: a lit LED in the brand hue, a
  * deep unlit body in the same hue, and a pale glow.
  */
+import { brand } from "../brand";
 import type { PewMood, PewPalette, RGB } from "./engine";
 
-/** pew2 itself: the coral of the app icon. */
-export const PEW2_PEW: PewPalette = {
-  light: [255, 202, 182],
-  base: [224, 122, 90],
-  dark: [107, 42, 26],
-  glow: [255, 211, 193],
-  eye: [255, 246, 241],
-  off: [48, 35, 31],
-};
+/** pew2 itself: the coral of the app icon (HQ: its blue). */
+export const PEW2_PEW: PewPalette = brand.pew;
 
 /** GG Goals and Ken, its reviewer: the GG Goals purple. */
 export const KEN_COLOR = "#8b7cf6";

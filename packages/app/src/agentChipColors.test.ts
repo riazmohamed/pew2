@@ -3,30 +3,20 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentChipColors } from "./agentChipColors";
 import { contrastRatio } from "./ui/providerGradient";
-const source = readFileSync(join(import.meta.dir, "theme.ts"), "utf8");
-function token(name: string): string {
-  const match = source.match(new RegExp(`\\b${name}:\\s*"(#[0-9a-fA-F]{6})"`));
-  if (!match) throw new Error(`Missing theme color ${name}`);
-  return match[1]!;
-}
-const palette = {
-  surface: token("surface"),
-  surfaceRaised: token("surfaceRaised"),
-  surfacePressed: token("surfacePressed"),
-  text: token("text"),
-  textDim: token("textDim"),
-  orb: token("orb"),
-  accent: token("accent"),
-  accentSoft: token("accentSoft"),
-};
+import { brand } from "./brand";
+import { brand as hq } from "./brand.hq";
+// theme.ts takes its `orb` from the accent; it cannot load here (React Native).
+const palette = { ...brand.color, orb: brand.color.accent };
+const palettes = [palette, { ...hq.color, orb: hq.color.accent }];
 test("actual normal, selected and disabled chip surfaces pair readable labels and markers", () => {
   for (const color of [undefined, "#000", "#fff", "#d97757", "#4285f4", "#00ff00", "invalid"]) {
-    for (const selected of [false, true])
-      for (const enabled of [false, true]) {
-        const style = agentChipColors(color, selected, enabled, palette);
-        expect(contrastRatio(style.text, style.background)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(style.marker, style.background)).toBeGreaterThanOrEqual(3);
-      }
+    for (const palette of palettes)
+      for (const selected of [false, true])
+        for (const enabled of [false, true]) {
+          const style = agentChipColors(color, selected, enabled, palette);
+          expect(contrastRatio(style.text, style.background)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(style.marker, style.background)).toBeGreaterThanOrEqual(3);
+        }
   }
 });
 test("selected is the accent pair, with no tick in the chip", () => {

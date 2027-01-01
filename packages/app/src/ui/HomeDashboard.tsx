@@ -34,6 +34,7 @@ import {
   type HomeLink,
 } from "../homeDashboard";
 import { homeMood, pewInk } from "../pew/palette";
+import { BrandOrbit } from "./BrandOrbit";
 import { Pew } from "../pew/Pew";
 import type { PewMood } from "../pew/engine";
 import {
@@ -377,20 +378,22 @@ function HomeDashboardView({
         {decided ? (
           <Dissolve kind="in">
             <View ref={pewBox} onLayout={measure} collapsable={false}>
-              <Pew
-                size={pew}
-                mood={mood}
-                color={color}
-                interactive
-                onPress={onPressPew}
-                onHold={onHold}
-                toy={calm || systemReduced ? undefined : toy}
-                // A near miss still grabs him, not the page.
-                reach={Math.round(pew * 0.25)}
-                accessibilityLabel={
-                  onPressPew ? "Pew. Tap to switch agent, or spin him" : undefined
-                }
-              />
+              <BrandOrbit size={pew} mood={mood}>
+                <Pew
+                  size={pew}
+                  mood={mood}
+                  color={color}
+                  interactive
+                  onPress={onPressPew}
+                  onHold={onHold}
+                  toy={calm || systemReduced ? undefined : toy}
+                  // A near miss still grabs him, not the page.
+                  reach={Math.round(pew * 0.25)}
+                  accessibilityLabel={
+                    onPressPew ? "Pew. Tap to switch agent, or spin him" : undefined
+                  }
+                />
+              </BrandOrbit>
             </View>
           </Dissolve>
         ) : (

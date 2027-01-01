@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { brand } from "../brand";
+import { brand as hq } from "../brand.hq";
 import { canvasOverlay } from "./canvasOverlay";
 
 test("the rails cover is the conversation canvas's own colour", () => {
@@ -9,11 +11,12 @@ test("the rails cover is the conversation canvas's own colour", () => {
 test("the cover is derived from the theme's canvas, not a literal", async () => {
   // theme.ts imports React Native, which bun cannot parse, so read its source.
   const theme = await Bun.file(new URL("../theme.ts", import.meta.url).pathname).text();
-  const bg = theme.match(/\bbg:\s*"(#[0-9a-fA-F]{3,6})"/)?.[1];
-  expect(bg).toBeDefined();
-  const [r, g, b] = canvasOverlay(bg!).match(/\d+/g)!.map(Number);
-  const hex = `#${[r, g, b].map((n) => n!.toString(16).padStart(2, "0")).join("")}`;
-  expect(hex).toBe(bg!.toLowerCase());
+  expect(theme).toContain("bg: brand.color.bg,");
+  for (const { bg } of [brand.color, hq.color]) {
+    const [r, g, b] = canvasOverlay(bg).match(/\d+/g)!.map(Number);
+    const hex = `#${[r, g, b].map((n) => n!.toString(16).padStart(2, "0")).join("")}`;
+    expect(hex).toBe(bg.toLowerCase());
+  }
   const cover = await Bun.file(new URL("CanvasCover.tsx", import.meta.url).pathname).text();
   expect(cover).toContain("canvasOverlay(theme.color.bg)");
 });

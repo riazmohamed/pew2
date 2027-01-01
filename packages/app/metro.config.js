@@ -67,6 +67,8 @@ config.transformer.getTransformOptions = async () => ({
 const upstreamResolve = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const resolve = upstreamResolve ?? context.resolveRequest;
+  const branded = brandFor(moduleName);
+  if (branded) return resolve(context, branded, platform);
   const harness = harnessFor(moduleName);
   if (harness) return resolve(context, harness, platform);
   if (moduleName.startsWith(".") && moduleName.endsWith(".js")) {
@@ -78,6 +80,16 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
   return resolve(context, moduleName, platform);
 };
+
+/**
+ * pew2 HQ's look and its orbit, in place of the everyday app's (`src/brand.ts`).
+ * Resolution is not cached between builds the way transforms are, so switching
+ * apps never bundles the other one's colours.
+ */
+function brandFor(moduleName) {
+  if (process.env.PEW2_APP !== "hq") return undefined;
+  return /^\.{1,2}\/(.*\/)?(brand|BrandOrbit)$/.test(moduleName) ? `${moduleName}.hq` : undefined;
+}
 
 /**
  * Swap the app for a component harness when one is asked for.

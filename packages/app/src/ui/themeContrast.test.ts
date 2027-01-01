@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { brand } from "../brand";
 import { approvalActionColors, fallbackGlassTokens } from "../materialTokens";
 
 const canvas = "#111111";
@@ -50,20 +49,7 @@ test("approval button labels meet WCAG AA contrast", () => {
 });
 
 test("the connected-apps count is legible on its badge", () => {
-  // Read out of theme.ts as text rather than imported: that module pulls in
-  // react-native, which does not load under this runner. Parsing the source
-  // keeps the check honest — hardcoded copies would go on passing against
-  // values the app no longer uses, which is worse than having no test.
-  const source = readFileSync(join(import.meta.dir, "..", "theme.ts"), "utf8");
-  const token = (name: string) => {
-    const match = source.match(new RegExp(`\\b${name}:\\s*"(#[0-9a-fA-F]{6})"`));
-    if (!match) throw new Error(`theme.ts no longer defines a hex '${name}'`);
-    return match[1]!;
-  };
-
-  const textDim = token("textDim");
-  const surfaceRaised = token("surfaceRaised");
-  const drawer = token("drawer");
+  const { textDim, surfaceRaised, drawer } = brand.color;
 
   // Small dim text is the easy thing to get wrong: it reads fine on a desk
   // monitor and vanishes on a phone outdoors. At 11px it is not large text, so

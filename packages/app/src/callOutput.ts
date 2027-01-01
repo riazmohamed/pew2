@@ -5,7 +5,7 @@
  */
 export type CallOutput = "speaker" | "earpiece";
 
-export const CALL_OUTPUT_HINT = "Earphones take over when you connect them.";
+export const CALL_OUTPUT_HINT = "Uses earphones when connected.";
 
 /** A stored value; anything unreadable is the default, the loudspeaker. */
 export function parseCallOutput(raw: string | null | undefined): CallOutput {

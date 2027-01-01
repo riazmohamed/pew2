@@ -340,9 +340,12 @@ export function useVoice({ post, online }: Options) {
   // No-ops elsewhere.
   useEffect(() => {
     if (!inCall) return;
-    beginAndroidCall();
+    beginAndroidCall((route) => {
+      traceNote(`route ${route.output} speaker=${route.speaker} earphones=${route.earphones}`);
+      dispatch({ type: "route", speaker: route.speaker });
+    });
     return endAndroidCall;
-  }, [inCall]);
+  }, [inCall, dispatch, traceNote]);
   const callLive = call.phase === "live";
   useEffect(() => {
     if (callLive) androidCallLive();

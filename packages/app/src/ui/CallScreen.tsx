@@ -417,7 +417,7 @@ export function MissionControl({
     setSpeaker(false);
     onSpeaker?.(false);
   }, [over, speaker, onSpeaker]);
-  // iOS says where the call really plays (`call.speaker`, from route events):
+  // The phone says where the call really plays (`call.speaker`, from route events):
   // the button follows it, so it never shows a choice that didn't take.
   const routed = call.speaker;
   useEffect(() => {

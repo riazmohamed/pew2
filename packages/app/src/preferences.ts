@@ -20,6 +20,7 @@ const ALERTS_DISMISSED_KEY = "pew2.alertsDismissedAt";
 const ONBOARDING_KEY = "pew2.onboarding";
 const PROVIDERS_KEY = "pew2.providers";
 const MOTION_KEY = "pew2.motionMode";
+const CALL_OUTPUT_KEY = "pew2.callOutputMode";
 
 /** The agent last targeted on this device, or null if never chosen. */
 export async function loadLastProvider(): Promise<string | null> {
@@ -175,5 +176,22 @@ export async function saveMotionMode(mode: string): Promise<void> {
     await SecureStore.setItemAsync(MOTION_KEY, mode);
   } catch {
     // Back to the platform default next launch at worst.
+  }
+}
+
+/** The stored "Call sound" choice, raw (`callOutput.ts` reads it); null if never set or unreadable. */
+export async function loadCallOutput(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(CALL_OUTPUT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCallOutput(output: string): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(CALL_OUTPUT_KEY, output);
+  } catch {
+    // Back to the loudspeaker next launch at worst.
   }
 }

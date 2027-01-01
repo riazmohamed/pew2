@@ -1,5 +1,6 @@
 import {
   Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -20,6 +21,8 @@ import { theme } from "../theme";
 import type { Status } from "../useDaemon";
 import { MOTION_HINT } from "../motionMode";
 import { setMotionMode, useMotionMode } from "./calmMotion";
+import { CALL_OUTPUT_HINT } from "../callOutput";
+import { setCallOutput, useCallOutput } from "./callOutputStore";
 import { AGENTS_NOTE, agentNote, agentRows, type CatalogEntry } from "../agentSettings";
 
 // Same fixed desktop install/update instruction formerly shown in Sidebar.
@@ -91,6 +94,7 @@ export function ConnectionSheet({
 }: Props) {
   const agents = agentRows(catalog);
   const motion = useMotionMode();
+  const callOutput = useCallOutput();
   const { height: screenHeight } = useWindowDimensions();
   const title =
     status === "online" ? "Connected" : status === "connecting" ? "Connecting…" : "Offline";
@@ -190,8 +194,31 @@ export function ConnectionSheet({
             </Pressable>
           </Row>
         )}
+        {voice && Platform.OS === "android" && (
+          <Row label="Call sound" index={5}>
+            <View style={styles.awake}>
+              <Text style={styles.awakeText} numberOfLines={2}>
+                {CALL_OUTPUT_HINT}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Call sound: ${callOutput === "speaker" ? "Speaker" : "Earpiece"}. ${CALL_OUTPUT_HINT}`}
+                accessibilityHint={`Switches to ${callOutput === "speaker" ? "the earpiece" : "the speaker"}`}
+                hitSlop={8}
+                onPress={() => {
+                  haptics.tap();
+                  setCallOutput(callOutput === "speaker" ? "earpiece" : "speaker");
+                }}
+              >
+                <Text numberOfLines={1} style={[styles.value, styles.link]}>
+                  {callOutput === "speaker" ? "Speaker" : "Earpiece"}
+                </Text>
+              </Pressable>
+            </View>
+          </Row>
+        )}
         {alerts && (
-          <Row label="Alerts" index={5}>
+          <Row label="Alerts" index={6}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Alerts: ${alerts.value}`}
@@ -207,7 +234,7 @@ export function ConnectionSheet({
             </Pressable>
           </Row>
         )}
-        <Row label="Animations" index={6}>
+        <Row label="Animations" index={7}>
           <View style={styles.awake}>
             <Text style={styles.awakeText} numberOfLines={2}>
               {MOTION_HINT}

@@ -177,3 +177,15 @@ posixTest("a spawned agent is its own process group, and close() ends the group"
     else process.env.PEW2_HOME = previousHome;
   }
 });
+
+test("a chat whose folder is gone says so, not that the agent is missing", async () => {
+  const cwd = join(mkdtempSync(join(tmpdir(), "pew2-gone-")), "deleted");
+  await expect(
+    connectProvider({
+      provider: echoProvider,
+      cwd,
+      onUpdate: () => {},
+      onPermissionRequest: () => {},
+    }),
+  ).rejects.toThrow(`The folder ${cwd} no longer exists`);
+});

@@ -6,6 +6,7 @@
  * the same way, and resolved later by id when the phone answers.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
 import { client, ndJsonStream } from "@agentclientprotocol/sdk";
 import { humanError, agentStoppedMessage } from "../errors.js";
 import type { StoredAttachment } from "../attachments.js";
@@ -122,7 +123,10 @@ export async function connectProvider(options: ConnectOptions): Promise<AcpSessi
       reject(
         error.code === "ENOENT"
           ? new Error(
-              `'${provider.command}' was not found on PATH. Install it, or point the manifest at an absolute path.`,
+              // Spawn reports a missing working folder with the same code.
+              existsSync(cwd)
+                ? `'${provider.command}' was not found on PATH. Install it, or point the manifest at an absolute path.`
+                : `The folder ${cwd} no longer exists on this computer. Put it back, or start a chat in another project.`,
             )
           : error,
       );
